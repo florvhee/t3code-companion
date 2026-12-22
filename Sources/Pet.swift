@@ -190,7 +190,10 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let mood = demo ? demoMood : reactions.update(activity, now: now)
         pet.display(mood, at: now, inputCount: count)
         let message = count == 0 ? mood.label : count == 1 ? "1 réponse attendue" : "\(count) réponses attendues"
-        let label = (demo ? "Démo · " : "Pico · ") + message
+        var label = (demo ? "Démo · " : "Pico · ") + message
+        if let agents = activity?.agents, agents > 0 {
+            label += " · " + Activity.agentLabel(agents)
+        }
         status.title = label
         pet.toolTip = label
         pet.setAccessibilityLabel(label + " · Afficher l’activité")

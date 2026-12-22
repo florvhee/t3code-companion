@@ -132,6 +132,12 @@ struct ActivityPanel: View {
                     HStack(spacing: 9) {
                         Image(systemName: state.symbol).foregroundStyle(state.tint).frame(width: 18)
                         Text(state.label).fontWeight(.medium)
+                        if !model.showTitles {
+                            let agents = rows.reduce(0) { $0 + $1.item.agents }
+                            if agents > 0 {
+                                Text(Activity.agentLabel(agents)).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         Text(String(rows.count)).monospacedDigit().fontWeight(.semibold)
                             .padding(.horizontal, 8).padding(.vertical, 2)
@@ -150,6 +156,10 @@ struct ActivityPanel: View {
                                         if let date = row.item.date {
                                             Text("·")
                                             Text(date, style: .time)
+                                        }
+                                        if row.item.agents > 0 {
+                                            Text("·")
+                                            Text(Activity.agentLabel(row.item.agents))
                                         }
                                     }
                                     .font(.caption).foregroundStyle(.secondary)

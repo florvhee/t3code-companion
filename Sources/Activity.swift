@@ -13,10 +13,11 @@ enum ActivityState: Int, CaseIterable {
         }
     }
 
-    init?(status: String, asks: Bool) {
+    init?(status: String, asks: Bool, agents: Int) {
         if asks { self = .input; return }
         switch status {
         case "running", "preparing", "starting": self = .working
+        case _ where agents > 0: self = .waiting
         case "queued", "waiting", "paused": self = .waiting
         case "completed": self = .finished
         case "failed": self = .failed
@@ -32,6 +33,7 @@ struct ActivityItem: Equatable {
     let date: Date?
     let title: String?
     var threadLink: URL?
+    var agents = 0
 }
 
 // Each adapter owns its storage/transport. A missing result is distinct from an idle host.
@@ -58,7 +60,8 @@ struct ActivityReport: Equatable {
             }
             available.append(source.name)
             for item in items {
-                let safe = showTitles ? item : ActivityItem(kind: item.kind, state: item.state, date: item.date, title: nil)
+                let safe = showTitles ? item : ActivityItem(kind: item.kind, state: item.state,
+                    date: item.date, title: nil, agents: item.agents)
                 rows.append(Row(source: source.name, item: safe))
             }
         }
@@ -72,6 +75,7 @@ struct ActivityReport: Equatable {
         guard !available.isEmpty else { return nil }
         var result = Activity()
         for row in rows {
+            result.agents += row.item.agents
             switch row.item.state {
             case .input:
                 if row.item.kind == .thread { result.questions += 1 }

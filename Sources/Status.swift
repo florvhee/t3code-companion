@@ -7,7 +7,12 @@ struct Activity: Equatable {
     var decisions = 0
     var completed = 0
     var failed = 0
+    var agents = 0
     var inputCount: Int { questions + decisions }
+
+    static func agentLabel(_ count: Int) -> String {
+        count == 1 ? "1 sous-agent actif" : "\(count) sous-agents actifs"
+    }
 }
 
 enum Mood: String, CaseIterable {
@@ -48,6 +53,6 @@ struct Reactions {
         previous = activity
         if activity.inputCount > 0 { return .waiting }
         if now < expires { return recent }
-        return activity.working > 0 ? .working : .resting
+        return activity.working > 0 || activity.agents > 0 ? .working : .resting
     }
 }

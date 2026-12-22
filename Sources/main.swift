@@ -6,8 +6,9 @@ if CommandLine.arguments.contains("--status") {
         exit(1)
     }
     print([
-        "En cours \(snapshot.working)", "En attente \(snapshot.waiting)", "Demandes \(snapshot.questions)",
-        "Décisions \(snapshot.decisions)", "Terminés (24 h) \(snapshot.completed)", "Échecs (24 h) \(snapshot.failed)"
+        "En cours \(snapshot.working)", "En attente \(snapshot.waiting)", "Sous-agents \(snapshot.agents)",
+        "Demandes \(snapshot.questions)", "Décisions \(snapshot.decisions)",
+        "Terminés (24 h) \(snapshot.completed)", "Échecs (24 h) \(snapshot.failed)"
     ].joined(separator: " · "))
     exit(0)
 }

@@ -25,7 +25,9 @@ open ".build/Galaadh Pet.app"
 | En attente | Les tâches en file, en pause ou en attente sans demande explicite. |
 | Terminé et Échec | Les derniers résultats des 24 dernières heures. |
 
-Seule la dernière exécution de chaque fil non archivé et non supprimé compte. Les fils internes de sous-agents et d’étapes de workflow remontent uniquement s’ils demandent eux-mêmes une réponse. Une question écrite dans un message ordinaire reste invisible pour Pico.
+Quand un fil attend deux sous-agents, Pico continue à taper. Le panneau affiche un seul fil « En attente » avec la mention « 2 sous-agents actifs », même si le dernier tour du fil est déjà terminé. Quand le dernier sous-agent finit, Pico reprend l’état du fil. Seule une demande explicite ajoute un point à la bulle.
+
+Pico suit la dernière exécution de chaque fil non archivé et non supprimé, ainsi que ses sous-agents encore actifs, y compris ceux des tours précédents. Les fils internes de sous-agents et d’étapes de workflow apparaissent sur une ligne séparée uniquement s’ils demandent eux-mêmes une réponse. Une question écrite dans un message ordinaire reste invisible pour Pico.
 
 ## Essayer la démo
 

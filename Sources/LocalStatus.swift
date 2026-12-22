@@ -5,7 +5,9 @@ private let readable: [String: Set<String>] = [
     "orchestration_v2_projection_threads": ["thread_id", "deleted_at", "archived_at"],
     "orchestration_v2_projection_runs": ["thread_id", "ordinal", "status", "requested_at", "completed_at"],
     "orchestration_v2_projection_runtime_requests": ["thread_id", "kind", "resolved_at", "status"],
-    "orchestration_v2_projection_subagents": ["child_thread_id"],
+    "orchestration_v2_projection_subagents": [
+        "subagent_id", "thread_id", "child_thread_id", "status", "started_at", "completed_at"
+    ],
     "workflow_runs": ["run_id", "status", "updated_at", "ended_at"],
     "workflow_steps": ["run_id", "thread_id", "kind", "status"],
 ]
@@ -19,9 +21,9 @@ struct LocalStatus: ActivitySource {
         // The context is a non-nil flag only on this short-lived, opted-in connection.
         sqlite3_set_authorizer(db, { context, action, table, column, _, _ in
             switch action {
-            case SQLITE_SELECT: return SQLITE_OK
+            case SQLITE_SELECT, SQLITE_RECURSIVE: return SQLITE_OK
             case SQLITE_FUNCTION:
-                guard let column, String(cString: column) == "max" else { return SQLITE_DENY }
+                guard let column, ["max", "count"].contains(String(cString: column)) else { return SQLITE_DENY }
                 return SQLITE_OK
             case SQLITE_READ:
                 guard let table, let column else { return SQLITE_DENY }
@@ -36,29 +38,46 @@ struct LocalStatus: ActivitySource {
         }, showTitles ? UnsafeMutableRawPointer(db) : nil) == SQLITE_OK
     }
 
-    // One row per latest thread run or workflow. Hidden agent threads only surface
-    // when they have their own pending user request. A sleep or tool call never counts.
+    // A turn can finish before its delegates, even across follow-up turns. Walk
+    // ownership up to the visible thread. UNION deduplicates repeated ownership
+    // edges and terminates cycles. Only explicit requests can surface a child row.
     private static func query(showTitles: Bool) -> String {
         """
-        WITH requests AS (
+        WITH RECURSIVE requests AS (
           SELECT DISTINCT thread_id FROM orchestration_v2_projection_runtime_requests
           WHERE resolved_at IS NULL AND status = 'pending'
             AND kind IN ('command','file-read','file-change','permission','mcp-elicitation','user_input')
+        ), delegates(thread_id, subagent_id, started_at) AS (
+          SELECT thread_id, subagent_id, started_at
+          FROM orchestration_v2_projection_subagents
+          WHERE status IN ('pending','running','waiting') AND completed_at IS NULL
+          UNION
+          SELECT owner.thread_id, d.subagent_id, d.started_at
+          FROM delegates d JOIN orchestration_v2_projection_subagents owner
+            ON owner.child_thread_id = d.thread_id
+        ), active AS (
+          SELECT d.thread_id, COUNT(d.subagent_id) AS agents, MAX(d.started_at) AS started_at
+          FROM delegates d
+          WHERE NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents owner
+                            WHERE owner.child_thread_id = d.thread_id)
+          GROUP BY d.thread_id
         )
         SELECT 0, r.status, q.thread_id IS NOT NULL,
-               CASE WHEN r.status IN ('completed','failed') THEN r.completed_at ELSE r.requested_at END,
-               \(showTitles ? "t.title, t.thread_id" : "NULL, NULL")
+               CASE WHEN a.started_at IS NOT NULL THEN a.started_at
+                    WHEN r.status IN ('completed','failed') THEN r.completed_at ELSE r.requested_at END,
+               \(showTitles ? "t.title, t.thread_id" : "NULL, NULL"), a.agents
         FROM orchestration_v2_projection_threads t
         LEFT JOIN requests q ON q.thread_id = t.thread_id
+        LEFT JOIN active a ON a.thread_id = t.thread_id
         LEFT JOIN orchestration_v2_projection_runs r ON r.thread_id = t.thread_id
           AND r.ordinal = (SELECT MAX(last.ordinal)
             FROM orchestration_v2_projection_runs last WHERE last.thread_id = t.thread_id)
         WHERE t.archived_at IS NULL AND t.deleted_at IS NULL AND
           (q.thread_id IS NOT NULL OR (
-            (r.status IN ('queued','preparing','starting','running','waiting')
+            (a.agents > 0 OR r.status IN ('queued','preparing','starting','running','waiting')
              OR (r.status IN ('completed','failed') AND r.completed_at >= ?1))
-            AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents a
-                            WHERE a.child_thread_id = t.thread_id)
+            AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents owner
+                            WHERE owner.child_thread_id = t.thread_id)
             AND NOT EXISTS (SELECT 1 FROM workflow_steps s WHERE s.thread_id = t.thread_id)
           ))
         UNION ALL
@@ -66,7 +85,7 @@ struct LocalStatus: ActivitySource {
             SELECT 1 FROM workflow_steps s WHERE s.run_id = w.run_id
               AND w.status IN ('running','waiting') AND s.kind = 'ask' AND s.status = 'running'
           ), CASE WHEN w.status IN ('completed','failed') THEN w.ended_at ELSE w.updated_at END,
-          \(showTitles ? "w.title" : "NULL"), NULL
+          \(showTitles ? "w.title" : "NULL"), NULL, 0
         FROM workflow_runs w
         WHERE w.status IN ('running','waiting','paused','queued')
           OR (w.status IN ('completed','failed') AND w.ended_at >= ?1)
@@ -109,10 +128,11 @@ struct LocalStatus: ActivitySource {
             switch sqlite3_step(stmt) {
             case SQLITE_ROW:
                 let asks = sqlite3_column_int(stmt, 2) != 0
-                guard let state = ActivityState(status: string(1) ?? "", asks: asks) else { continue }
+                let agents = Int(sqlite3_column_int64(stmt, 6))
+                guard let state = ActivityState(status: string(1) ?? "", asks: asks, agents: agents) else { continue }
                 items.append(ActivityItem(kind: sqlite3_column_int(stmt, 0) == 0 ? .thread : .workflow,
                     state: state, date: string(3).flatMap(iso.date), title: showTitles ? string(4) : nil,
-                    threadLink: Self.threadLink(environment: environment, thread: string(5))))
+                    threadLink: Self.threadLink(environment: environment, thread: string(5)), agents: agents))
             case SQLITE_DONE: return items
             default: return nil
             }

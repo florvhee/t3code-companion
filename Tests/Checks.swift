@@ -9,7 +9,7 @@ struct Checks {
         sourcesAndPrivacy()
         motion()
         rendering()
-        print("OK · Reactions, local activity, privacy, multiple sources, motion and six animated poses")
+        print("OK · Reactions, local activity, subagents, privacy, multiple sources, motion and six animated poses")
     }
 
     static func reactions() {
@@ -54,7 +54,8 @@ struct Checks {
             CREATE TABLE orchestration_v2_projection_threads(thread_id, archived_at, deleted_at, title);
             CREATE TABLE orchestration_v2_projection_runs(thread_id, ordinal, status, requested_at, completed_at);
             CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id, resolved_at, status, kind, payload_json);
-            CREATE TABLE orchestration_v2_projection_subagents(child_thread_id);
+            CREATE TABLE orchestration_v2_projection_subagents(
+                subagent_id, thread_id, child_thread_id, status, started_at, completed_at, payload_json);
             CREATE TABLE messages(body);
             """)
         precondition(read().activity == nil)
@@ -84,7 +85,8 @@ struct Checks {
                 (5,1,'failed','2026-03-05T10:00:00.000Z'), (6,1,'queued',NULL), (7,1,'running',NULL),
                 (8,1,'running',NULL), (9,1,'running',NULL), (10,1,'completed','2026-03-01T10:00:00.000Z'),
                 (11,1,'interrupted',NULL), (12,1,'waiting',NULL);
-            INSERT INTO orchestration_v2_projection_subagents VALUES (8);
+            INSERT INTO orchestration_v2_projection_subagents(subagent_id,thread_id,child_thread_id,status)
+                VALUES ('original',1,8,'completed');
             INSERT INTO orchestration_v2_projection_runtime_requests VALUES
                 (1,NULL,'pending','user_input','private'), (1,NULL,'pending','command',''),
                 (2,NULL,'pending','permission',''), (3,NULL,'pending','command',''),
@@ -121,17 +123,69 @@ struct Checks {
         precondition(read().activity?.inputCount == 0)
         execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES (8,NULL,'pending','permission','')")
         precondition(read().activity?.inputCount == 1)
+        delegation(execute: execute, read: read)
         for titles in [false, true] {
             precondition(LocalStatus.restrictReads(db, showTitles: titles))
             for table in ["orchestration_v2_projection_threads", "workflow_runs"] {
                 precondition(sqlite3_exec(db, "SELECT title FROM " + table, nil, nil, nil) == (titles ? SQLITE_OK : SQLITE_AUTH))
             }
             for query in ["SELECT payload_json FROM orchestration_v2_projection_runtime_requests",
+                          "SELECT payload_json FROM orchestration_v2_projection_subagents",
                           "SELECT result_json FROM workflow_runs", "SELECT body FROM messages",
                           "DELETE FROM workflow_runs", "PRAGMA user_version"] {
                 precondition(sqlite3_exec(db, query, nil, nil, nil) == SQLITE_AUTH)
             }
         }
+    }
+
+    static func delegation(execute: (String) -> Void, read: (Bool) -> ActivityReport) {
+        execute("""
+            DELETE FROM workflow_runs;
+            DELETE FROM orchestration_v2_projection_runtime_requests;
+            DELETE FROM orchestration_v2_projection_subagents;
+            UPDATE orchestration_v2_projection_threads SET archived_at = 1 WHERE thread_id NOT IN (4,7,8);
+            INSERT INTO orchestration_v2_projection_subagents VALUES
+                ('old',4,7,'completed',NULL,1,NULL),
+                ('first',4,7,'running','2026-03-05T08:30:00.000Z',NULL,'private'),
+                ('second',4,8,'running','2026-03-05T08:45:00.000Z',NULL,'private'),
+                ('idle',4,NULL,'idle',NULL,NULL,NULL),
+                ('ended',4,NULL,'running',NULL,1,NULL),
+                ('hidden',2,NULL,'running',NULL,NULL,NULL);
+            """)
+        // The last turn ended, but both child threads are still running.
+        let hidden = read(false), visible = read(true)
+        precondition(hidden.activity == Activity(waiting: 1, agents: 2))
+        precondition(hidden.rows.count == 1 && hidden.rows[0].item.title == nil && hidden.rows[0].item.threadLink == nil)
+        precondition(visible.activity == hidden.activity && visible.rows.map { $0.item.title } == ["Done"])
+        var fox = Reactions()
+        precondition(fox.update(hidden.activity, now: 0) == .working)
+        execute("UPDATE orchestration_v2_projection_runs SET status = 'waiting' WHERE thread_id = 4")
+        precondition(read(false).activity == hidden.activity)
+        execute("UPDATE orchestration_v2_projection_runs SET status = 'running' WHERE thread_id = 4")
+        precondition(read(false).activity == Activity(working: 1, agents: 2))
+        execute("""
+            UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE thread_id = 4;
+            INSERT INTO orchestration_v2_projection_runtime_requests VALUES (8,NULL,'pending','permission','');
+            """)
+        let asks = read(false).activity
+        precondition(asks == Activity(waiting: 1, questions: 1, agents: 2))
+        precondition(fox.update(asks, now: 1) == .waiting)
+        execute("""
+            DELETE FROM orchestration_v2_projection_runtime_requests;
+            UPDATE orchestration_v2_projection_subagents SET status = 'completed' WHERE thread_id = 4;
+            INSERT INTO orchestration_v2_projection_subagents(subagent_id,thread_id,status)
+                VALUES ('nested',7,'waiting'), ('native',4,'pending');
+            """)
+        precondition(read(false).activity == hidden.activity)
+        execute("UPDATE orchestration_v2_projection_subagents SET status = 'cancelled' WHERE subagent_id = 'native'")
+        precondition(read(false).activity == Activity(waiting: 1, agents: 1))
+        precondition(fox.update(read(false).activity, now: 2) == .working)
+        execute("UPDATE orchestration_v2_projection_subagents SET status = 'completed' WHERE subagent_id = 'nested'")
+        let finished = read(false).activity
+        precondition(finished == Activity(completed: 1))
+        precondition(fox.update(finished, now: 3) == .happy)
+        precondition(fox.update(finished, now: 10) == .resting)
+        precondition(fox.update(Activity(waiting: 1), now: 11) == .resting)
     }
 
     static func sourcesAndPrivacy() {
