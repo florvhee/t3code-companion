@@ -81,14 +81,11 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menu.addItem(.separator())
         add(NSMenuItem(), "Quitter Pico", #selector(quit))
         updateMascot()
-        if let position = defaults.string(forKey: "position") {
-            panel.setFrameOrigin(NSPointFromString(position))
-            ensureVisible()
-        } else { home() }
+        restorePosition()
         panel.orderFrontRegardless()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateAnimation),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(ensureVisible),
+        NotificationCenter.default.addObserver(self, selector: #selector(restorePosition),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         refresh()
         let timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -220,26 +217,32 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func toggleVisibility() {
         popover.performClose(nil)
         if panel.isVisible { panel.orderOut(nil) }
-        else { ensureVisible(); panel.orderFrontRegardless() }
+        else { restorePosition(); panel.orderFrontRegardless() }
         visibility.title = (panel.isVisible ? "Masquer " : "Afficher ") + mascot.rawValue
         updateAnimation()
     }
 
-    @objc private func ensureVisible() {
-        if let point = Placement.fit(panel.frame, screens: NSScreen.screens.map({ $0.visibleFrame })) {
-            panel.setFrameOrigin(point)
-        } else { home() }
+    @objc private func restorePosition() {
+        let saved = defaults.string(forKey: "position").map(NSPointFromString)
+        place(at: saved)
+    }
+
+    private func place(at preferred: NSPoint?) {
+        guard let screen = NSScreen.main?.visibleFrame else { return }
+        let point = preferred.flatMap {
+            Placement.fit(NSRect(origin: $0, size: panel.frame.size), screens: NSScreen.screens.map { $0.visibleFrame })
+        }
+        panel.setFrameOrigin(point ?? NSPoint(x: screen.maxX - panel.frame.width - 18, y: screen.minY + 16))
     }
 
     private func rememberPosition() {
-        ensureVisible()
+        place(at: panel.frame.origin)
         defaults.set(NSStringFromPoint(panel.frame.origin), forKey: "position")
     }
 
     @objc private func home() {
-        guard let screen = NSScreen.main?.visibleFrame else { return }
         defaults.removeObject(forKey: "position")
-        panel.setFrameOrigin(NSPoint(x: screen.maxX - panel.frame.width - 18, y: screen.minY + 16))
+        place(at: nil)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

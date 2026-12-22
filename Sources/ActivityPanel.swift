@@ -164,14 +164,17 @@ struct ActivityPanel: View {
                         if !model.showTitles {
                             let agents = rows.reduce(0) { $0 + $1.item.agents }
                             let fresh = rows.filter(model.isNew).count
-                            if state == .input, let oldest = rows.compactMap({ $0.item.date }).min() {
-                                Text("depuis " + model.age(oldest)).font(.caption).foregroundStyle(.secondary)
-                            } else if fresh > 0 {
-                                Text(fresh == 1 ? "1 nouveau" : "\(fresh) nouveaux")
-                                    .font(.caption.weight(.medium)).foregroundStyle(state.tint)
-                            } else if agents > 0 {
-                                Text(Activity.agentLabel(agents)).font(.caption).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if state == .input, let oldest = rows.compactMap({ $0.item.date }).min() {
+                                    Text("depuis " + model.age(oldest))
+                                }
+                                if agents > 0 { Text(Activity.agentLabel(agents)) }
+                                if fresh > 0 {
+                                    Text(fresh == 1 ? "1 nouveau" : "\(fresh) nouveaux")
+                                        .fontWeight(.medium).foregroundStyle(state.tint)
+                                }
                             }
+                            .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text(String(rows.count)).monospacedDigit().fontWeight(.semibold)
@@ -199,12 +202,15 @@ struct ActivityPanel: View {
                                         if model.isNew(row) {
                                             Text("· Nouveau").fontWeight(.semibold).foregroundStyle(state.tint)
                                         }
-                                        if row.item.agents > 0 {
+                                        if row.item.agents > 0 && state != .input {
                                             Text("·")
                                             Text(Activity.agentLabel(row.item.agents))
                                         }
                                     }
                                     .font(.caption).foregroundStyle(.secondary)
+                                    if state == .input && row.item.agents > 0 {
+                                        Text(Activity.agentLabel(row.item.agents)).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer(minLength: 3)
                                 if let link = row.item.threadLink {

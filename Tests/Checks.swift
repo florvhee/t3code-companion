@@ -182,6 +182,13 @@ struct Checks {
             UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE thread_id = 4;
             INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES (8,NULL,'pending','permission','');
             """)
+        execute("""
+            INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,status,kind,created_at)
+                VALUES (4,'pending','permission','2026-03-05T11:48:00.000Z');
+            """)
+        let parent = read(false).rows.first { $0.item.agents == 2 }!.item
+        precondition(parent.state == .input && parent.date != nil && parent.title == nil)
+        execute("DELETE FROM orchestration_v2_projection_runtime_requests WHERE thread_id = 4")
         let asks = read(false).activity
         precondition(asks == Activity(waiting: 1, questions: 1, agents: 2))
         precondition(fox.update(asks, now: 1) == .waiting)
