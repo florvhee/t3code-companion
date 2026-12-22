@@ -16,6 +16,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let sources: [ActivitySource] = [LocalStatus()]
     private let model = ActivityModel(seenThrough: UserDefaults.standard.object(forKey: "lastVisit") as? Date ?? Date())
     private let popover = NSPopover()
+    private let options = NSPopover()
     private let queue = DispatchQueue(label: "be.galaadh.pet.activity", qos: .utility)
     private var demoMood = Mood.resting
     private let pet = PetView(frame: NSRect(x: 0, y: 0, width: 120, height: 108))
@@ -45,7 +46,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = pet
-        pet.menu = menu
+        options.behavior = .transient
+        options.animates = false
+        pet.onOptions = { [weak self] in self?.toggleOptions() }
         pet.onClick = { [weak self] in self?.toggleActivity() }
         pet.onDrop = { [weak self] in self?.rememberPosition() }
         pet.setAccessibilityElement(true)
@@ -62,6 +65,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menu.minimumWidth = 250
+        menu.font = .systemFont(ofSize: 15)
         item.menu = menu
         menu.addItem(status)
         menu.addItem(.separator())
@@ -103,8 +108,12 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func choose(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? String, let chosen = Mascot(rawValue: value) else { return }
+        select(chosen)
+    }
+
+    private func select(_ chosen: Mascot) {
         mascot = chosen
-        defaults.set(value, forKey: "mascot")
+        defaults.set(chosen.rawValue, forKey: "mascot")
         updateMascot()
         present(mood: current.mood, count: current.count)
         pet.play(.tail)
@@ -124,7 +133,30 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         pet.configure(visible: panel.isVisible, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
+    private func toggleOptions() {
+        if options.isShown { options.performClose(nil); return }
+        popover.performClose(nil)
+        let content = MascotPanel(selected: mascot, demo: demo) { [weak self] action in
+            guard let self else { return }
+            self.options.performClose(nil)
+            switch action {
+            case .choose(let chosen): self.select(chosen)
+            case .activity: self.toggleActivity()
+            case .visibility: self.toggleVisibility()
+            case .home: self.home()
+            case .demo: self.toggleDemo()
+            case .quit: self.quit()
+            case .close: break
+            }
+        }
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        options.contentViewController = host
+        options.show(relativeTo: pet.bounds, of: pet, preferredEdge: .maxY)
+    }
+
     @objc private func toggleActivity() {
+        options.performClose(nil)
         if popover.isShown { popover.performClose(nil); return }
         let anchor: NSView? = panel.isVisible ? pet : item.button
         guard let anchor else { return }
@@ -183,7 +215,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let mood = demo ? demoMood : reactions.update(activity, now: now)
         present(mood: mood, count: count)
         if let moment = moments.due(after: now - launch, mood: mood,
-                                    available: !demo && !popover.isShown && pet.canPlay) {
+                                    available: !demo && !popover.isShown && !options.isShown && pet.canPlay) {
             pet.play(moment)
         }
     }

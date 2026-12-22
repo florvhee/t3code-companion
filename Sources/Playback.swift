@@ -45,6 +45,7 @@ final class PetView: NSView {
     private var press: NSPoint?
     private var dragging = false
     var onClick: (() -> Void)?
+    var onOptions: (() -> Void)?
     var onDrop: (() -> Void)?
     var canPlay: Bool { enabled && !reduced && !dragging && gesture == nil && timer == nil }
 
@@ -144,7 +145,11 @@ final class PetView: NSView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { press = event.locationInWindow }
+    override func rightMouseDown(with event: NSEvent) { onOptions?() }
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { onOptions?(); return }
+        press = event.locationInWindow
+    }
 
     override func mouseDragged(with event: NSEvent) {
         guard let press, let window else { return }

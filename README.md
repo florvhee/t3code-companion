@@ -14,7 +14,7 @@ open ".build/Galaadh Pet.app"
 
 ## Choisir une mascotte
 
-Un clic droit sur la mascotte ou un clic sur son icône dans la barre des menus ouvre le menu **Mascotte**. Choisis **Pico · Renard** ou **Moka · Chat**. Les deux suivent les mêmes tâches. Le choix et la dernière position déposée sont mémorisés sur ce Mac. Si l’écran manque, la mascotte revient temporairement en bas à droite. Elle retrouve sa place à la reconnexion, sauf si tu l’as déplacée entre-temps.
+Fais un clic droit sur la mascotte (ou Ctrl + clic) et sélectionne directement le portrait de **Pico** ou de **Moka**. Le menu de la barre des menus propose aussi le choix **Mascotte**. Les deux suivent les mêmes tâches. Le choix et la dernière position déposée sont mémorisés sur ce Mac. Si l’écran manque, la mascotte revient temporairement en bas à droite. Elle retrouve sa place à la reconnexion, sauf si tu l’as déplacée entre-temps.
 
 - Clique sur une oreille, le museau ou la queue pour obtenir trois réactions différentes. Le clic ouvre toujours l’activité. Les demandes gardent leur bulle.
 - Glisse la mascotte pour la soulever. Elle rebondit quand tu la poses. Le menu « Replacer en bas à droite » réinitialise la position.
