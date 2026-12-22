@@ -40,18 +40,18 @@ struct Artwork {
         if icon {
             let s = CGFloat(side)
             context.translateBy(x: 0, y: s * 0.05)
-            Fox.draw(Pose(.happy, at: 0), size: NSSize(width: s, height: s * 0.9))
+            PetArt(mascot: .pico).draw(Pose(.happy, at: 0), size: NSSize(width: s, height: s * 0.9))
         } else {
-            Fox.color(0x1b1f26).setFill()
+            PetArt.color(0x1b1f26).setFill()
             NSRect(x: 0, y: 0, width: width, height: height).fill()
             let poses: [(Mood, String)] = [(.resting, "Au repos"), (.working, "En cours"),
                 (.waiting, "À toi de jouer"), (.happy, "Terminé"), (.failed, "Échec"), (.offline, "État inconnu")]
             for (i, pose) in poses.enumerated() {
                 context.saveGState()
                 context.translateBy(x: CGFloat((i % 3) * 188 + 14), y: CGFloat((i / 3) * 185 + 8))
-                Fox.draw(Pose(pose.0, at: time), size: NSSize(width: 160, height: 144))
+                PetArt(mascot: .pico).draw(Pose(pose.0, at: time), size: NSSize(width: 160, height: 144))
                 let attrs: [NSAttributedString.Key: Any] = [
-                    .foregroundColor: Fox.color(0xe4e9f4), .font: NSFont.systemFont(ofSize: 14, weight: .semibold)]
+                    .foregroundColor: PetArt.color(0xe4e9f4), .font: NSFont.systemFont(ofSize: 14, weight: .semibold)]
                 let label = pose.1 as NSString
                 label.draw(at: NSPoint(x: 80 - label.size(withAttributes: attrs).width / 2, y: 146),
                            withAttributes: attrs)

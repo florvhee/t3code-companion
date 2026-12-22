@@ -5,6 +5,33 @@ final class ActivityModel: ObservableObject {
     @Published private(set) var report: ActivityReport?
     @Published private(set) var showTitles = false
     private(set) var revision = 0
+    @Published private(set) var now = Date()
+    private var lastRead: Date?
+    private var seenThrough: Date
+
+    init(seenThrough: Date = Date()) {
+        self.seenThrough = seenThrough
+    }
+
+    // Only advance to the last successful snapshot, never the wall clock at dismissal.
+    func endVisit() -> Date? {
+        guard let lastRead, lastRead > seenThrough else { return nil }
+        seenThrough = lastRead
+        return lastRead
+    }
+
+    func isNew(_ row: ActivityReport.Row) -> Bool {
+        guard row.item.state == .finished || row.item.state == .failed, let date = row.item.date else { return false }
+        return date > seenThrough
+    }
+
+    func age(_ date: Date) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        if minutes == 0 { return "< 1 min" }
+        if minutes < 60 { return "\(minutes) min" }
+        let rest = minutes % 60
+        return "\(minutes / 60) h" + (rest == 0 ? "" : " \(rest) min")
+    }
 
     func setTitles(_ visible: Bool) {
         revision += 1
@@ -13,8 +40,10 @@ final class ActivityModel: ObservableObject {
     }
 
     @discardableResult
-    func accept(_ result: ActivityReport, revision: Int) -> Bool {
+    func accept(_ result: ActivityReport, revision: Int, readAt: Date = Date()) -> Bool {
         guard revision == self.revision else { return false }
+        lastRead = result.available.contains("Mac") ? readAt : nil
+        if report != result || abs(readAt.timeIntervalSince(now)) >= 15 { now = readAt }
         if report != result { report = result }
         return true
     }
@@ -134,9 +163,18 @@ struct ActivityPanel: View {
                         Text(state.label).fontWeight(.medium)
                         if !model.showTitles {
                             let agents = rows.reduce(0) { $0 + $1.item.agents }
-                            if agents > 0 {
-                                Text(Activity.agentLabel(agents)).font(.caption).foregroundStyle(.secondary)
+                            let fresh = rows.filter(model.isNew).count
+                            VStack(alignment: .leading, spacing: 2) {
+                                if state == .input, let oldest = rows.compactMap({ $0.item.date }).min() {
+                                    Text("depuis " + model.age(oldest))
+                                }
+                                if agents > 0 { Text(Activity.agentLabel(agents)) }
+                                if fresh > 0 {
+                                    Text(fresh == 1 ? "1 nouveau" : "\(fresh) nouveaux")
+                                        .fontWeight(.medium).foregroundStyle(state.tint)
+                                }
                             }
+                            .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text(String(rows.count)).monospacedDigit().fontWeight(.semibold)
@@ -155,14 +193,24 @@ struct ActivityPanel: View {
                                         Text(row.source + " · " + row.item.kind.rawValue)
                                         if let date = row.item.date {
                                             Text("·")
-                                            Text(date, style: .time)
+                                            if state == .input {
+                                                Text("depuis " + model.age(date))
+                                            } else {
+                                                Text(date, style: .time)
+                                            }
                                         }
-                                        if row.item.agents > 0 {
+                                        if model.isNew(row) {
+                                            Text("· Nouveau").fontWeight(.semibold).foregroundStyle(state.tint)
+                                        }
+                                        if row.item.agents > 0 && state != .input {
                                             Text("·")
                                             Text(Activity.agentLabel(row.item.agents))
                                         }
                                     }
                                     .font(.caption).foregroundStyle(.secondary)
+                                    if state == .input && row.item.agents > 0 {
+                                        Text(Activity.agentLabel(row.item.agents)).font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 Spacer(minLength: 3)
                                 if let link = row.item.threadLink {

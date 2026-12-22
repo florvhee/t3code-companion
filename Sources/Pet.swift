@@ -1,59 +1,22 @@
 import AppKit
 import SwiftUI
 
-final class PetView: NSView {
-    override var isFlipped: Bool { true }
-    private var animation = FoxAnimation()
-    private var pose = Pose(.resting, at: 0)
-    var reducedMotion = false
-    var onClick: (() -> Void)?
-    private var press: NSEvent?
-    private var inputCount = 0
-
-    func display(_ mood: Mood, at now: TimeInterval, inputCount: Int = 0) {
-        self.inputCount = inputCount
-        animation.change(to: mood, at: now)
-        tick(at: now)
+enum Placement {
+    static func fit(_ frame: NSRect, screens: [NSRect]) -> NSPoint? {
+        guard let best = screens.max(by: { area(frame.intersection($0)) < area(frame.intersection($1)) }),
+              frame.intersects(best) else { return nil }
+        return NSPoint(x: max(best.minX, min(frame.minX, best.maxX - frame.width)),
+                       y: max(best.minY, min(frame.minY, best.maxY - frame.height)))
     }
 
-    func tick(at now: TimeInterval) {
-        pose = animation.sample(at: now, reducedMotion: reducedMotion)
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.clear.setFill()
-        dirtyRect.fill(using: .copy)
-        Fox.draw(pose, size: bounds.size, inputCount: inputCount)
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { press = event }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let press else { return }
-        let start = press.locationInWindow, end = event.locationInWindow
-        guard hypot(start.x - end.x, start.y - end.y) >= 3 else { return }
-        self.press = nil
-        window?.performDrag(with: press)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard press != nil else { return }
-        press = nil
-        onClick?()
-    }
-
-    override func accessibilityPerformPress() -> Bool {
-        onClick?()
-        return true
-    }
+    private static func area(_ frame: NSRect) -> CGFloat { frame.isNull ? 0 : frame.width * frame.height }
 }
 
 final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let sources: [ActivitySource] = [LocalStatus()]
-    private let model = ActivityModel()
+    private let model = ActivityModel(seenThrough: UserDefaults.standard.object(forKey: "lastVisit") as? Date ?? Date())
     private let popover = NSPopover()
+    private let options = NSPopover()
     private let queue = DispatchQueue(label: "be.galaadh.pet.activity", qos: .utility)
     private var demoMood = Mood.resting
     private let pet = PetView(frame: NSRect(x: 0, y: 0, width: 120, height: 108))
@@ -68,7 +31,12 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var demo = CommandLine.arguments.contains("--demo")
     private var index = 0
     private var reading: Int?
-    private var animation: Timer?
+    private let choices = NSMenu()
+    private let defaults = UserDefaults.standard
+    private var mascot = Mascot(rawValue: UserDefaults.standard.string(forKey: "mascot") ?? "") ?? .pico
+    private var moments = LifeMoments()
+    private let launch = ProcessInfo.processInfo.systemUptime
+    private var current = Sprite(mascot: .pico, mood: .resting, count: 0)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel.isOpaque = false
@@ -78,8 +46,11 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = pet
-        pet.menu = menu
+        options.behavior = .transient
+        options.animates = false
+        pet.onOptions = { [weak self] in self?.toggleOptions() }
         pet.onClick = { [weak self] in self?.toggleActivity() }
+        pet.onDrop = { [weak self] in self?.rememberPosition() }
         pet.setAccessibilityElement(true)
         pet.setAccessibilityRole(.button)
         popover.behavior = .transient
@@ -94,26 +65,32 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menu.minimumWidth = 250
+        menu.font = .systemFont(ofSize: 15)
         item.menu = menu
-        let size = NSSize(width: 21, height: 19)
-        item.button?.image = NSImage(size: size, flipped: true) { _ in
-            Fox.draw(Pose(.happy, at: 0), size: size)
-            return true
-        }
         menu.addItem(status)
         menu.addItem(.separator())
         add(NSMenuItem(), "Afficher l’activité", #selector(toggleActivity))
-        add(visibility, "Masquer Pico", #selector(toggleVisibility))
+        let picker = NSMenuItem(title: "Mascotte", action: nil, keyEquivalent: "")
+        for character in Mascot.allCases {
+            let option = NSMenuItem(title: character.menuName, action: #selector(choose(_:)), keyEquivalent: "")
+            option.target = self
+            option.representedObject = character.rawValue
+            choices.addItem(option)
+        }
+        picker.submenu = choices
+        menu.addItem(picker)
+        add(visibility, "", #selector(toggleVisibility))
         add(NSMenuItem(), "Replacer en bas à droite", #selector(home))
         add(preview, "", #selector(toggleDemo))
         menu.addItem(.separator())
         add(NSMenuItem(), "Quitter Pico", #selector(quit))
-        home()
+        updateMascot()
+        restorePosition()
         panel.orderFrontRegardless()
-        updateAnimation()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateAnimation),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(ensureVisible),
+        NotificationCenter.default.addObserver(self, selector: #selector(restorePosition),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         refresh()
         let timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -129,19 +106,57 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         menu.addItem(entry)
     }
 
-    @objc private func updateAnimation() {
-        animation?.invalidate()
-        pet.reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        pet.tick(at: ProcessInfo.processInfo.systemUptime)
-        guard panel.isVisible, !pet.reducedMotion else { return }
-        let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
-            self?.pet.tick(at: ProcessInfo.processInfo.systemUptime)
+    @objc private func choose(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String, let chosen = Mascot(rawValue: value) else { return }
+        select(chosen)
+    }
+
+    private func select(_ chosen: Mascot) {
+        mascot = chosen
+        defaults.set(chosen.rawValue, forKey: "mascot")
+        updateMascot()
+        present(mood: current.mood, count: current.count)
+        pet.play(.tail)
+    }
+
+    private func updateMascot() {
+        for option in choices.items { option.state = option.representedObject as? String == mascot.rawValue ? .on : .off }
+        let size = NSSize(width: 21, height: 19)
+        item.button?.image = NSImage(size: size, flipped: true) { [mascot] _ in
+            PetArt(mascot: mascot).draw(Pose(.happy, at: 0), size: size)
+            return true
         }
-        RunLoop.main.add(timer, forMode: .common)
-        animation = timer
+        visibility.title = (panel.isVisible || visibility.title.isEmpty ? "Masquer " : "Afficher ") + mascot.rawValue
+    }
+
+    @objc private func updateAnimation() {
+        pet.configure(visible: panel.isVisible, reducedMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    private func toggleOptions() {
+        if options.isShown { options.performClose(nil); return }
+        popover.performClose(nil)
+        let content = MascotPanel(selected: mascot, demo: demo) { [weak self] action in
+            guard let self else { return }
+            self.options.performClose(nil)
+            switch action {
+            case .choose(let chosen): self.select(chosen)
+            case .activity: self.toggleActivity()
+            case .visibility: self.toggleVisibility()
+            case .home: self.home()
+            case .demo: self.toggleDemo()
+            case .quit: self.quit()
+            case .close: break
+            }
+        }
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        options.contentViewController = host
+        options.show(relativeTo: pet.bounds, of: pet, preferredEdge: .maxY)
     }
 
     @objc private func toggleActivity() {
+        options.performClose(nil)
         if popover.isShown { popover.performClose(nil); return }
         let anchor: NSView? = panel.isVisible ? pet : item.button
         guard let anchor else { return }
@@ -154,6 +169,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverWillClose(_ notification: Notification) {
+        if !demo, let date = model.endVisit() {
+            defaults.set(date, forKey: "lastVisit")
+        }
         model.setTitles(false)
         refresh()
     }
@@ -164,8 +182,14 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let titles = model.showTitles
         if demo {
             if !popover.isShown {
-                demoMood = Mood.allCases[index % Mood.allCases.count]
+                let sequence: [(Mood, Gesture?)] = [(.resting,nil), (.working,nil), (.waiting,nil),
+                    (.happy,nil), (.failed,nil), (.offline,nil), (.resting,.yawn), (.resting,.stretch), (.working,.coffee)]
+                let step = sequence[index % sequence.count]
+                demoMood = step.0
                 index += 1
+                apply(ActivityReport(sources: [DemoSource(mood: demoMood)], showTitles: titles), revision: revision)
+                if let gesture = step.1 { pet.play(gesture) }
+                return
             }
             apply(ActivityReport(sources: [DemoSource(mood: demoMood)], showTitles: titles), revision: revision)
             return
@@ -173,25 +197,36 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard reading != revision else { return }
         reading = revision
         queue.async { [sources] in
-            let report = ActivityReport(sources: sources, showTitles: titles)
+            let readAt = Date()
+            let report = ActivityReport(sources: sources, showTitles: titles, now: readAt)
             DispatchQueue.main.async {
                 if self.reading == revision { self.reading = nil }
                 guard !self.demo else { return }
-                self.apply(report, revision: revision)
+                self.apply(report, revision: revision, readAt: readAt)
             }
         }
     }
 
-    private func apply(_ report: ActivityReport, revision: Int) {
-        guard model.accept(report, revision: revision) else { return }
+    private func apply(_ report: ActivityReport, revision: Int, readAt: Date = Date()) {
+        guard model.accept(report, revision: revision, readAt: readAt) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let activity = report.activity
         let count = activity?.inputCount ?? 0
         let mood = demo ? demoMood : reactions.update(activity, now: now)
-        pet.display(mood, at: now, inputCount: count)
+        present(mood: mood, count: count)
+        if let moment = moments.due(after: now - launch, mood: mood,
+                                    available: !demo && !popover.isShown && !options.isShown && pet.canPlay) {
+            pet.play(moment)
+        }
+    }
+
+    private func present(mood: Mood, count: Int) {
+        current = Sprite(mascot: mascot, mood: mood, count: count)
+        pet.display(current, at: ProcessInfo.processInfo.systemUptime)
+        updateAnimation()
         let message = count == 0 ? mood.label : count == 1 ? "1 réponse attendue" : "\(count) réponses attendues"
-        var label = (demo ? "Démo · " : "Pico · ") + message
-        if let agents = activity?.agents, agents > 0 {
+        var label = (demo ? "Démo · " : mascot.rawValue + " · ") + message
+        if let agents = model.report?.activity?.agents, agents > 0 {
             label += " · " + Activity.agentLabel(agents)
         }
         status.title = label
@@ -214,18 +249,32 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func toggleVisibility() {
         popover.performClose(nil)
         if panel.isVisible { panel.orderOut(nil) }
-        else { ensureVisible(); panel.orderFrontRegardless() }
-        visibility.title = panel.isVisible ? "Masquer Pico" : "Afficher Pico"
+        else { restorePosition(); panel.orderFrontRegardless() }
+        visibility.title = (panel.isVisible ? "Masquer " : "Afficher ") + mascot.rawValue
         updateAnimation()
     }
 
-    @objc private func ensureVisible() {
-        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(panel.frame) }) { home() }
+    @objc private func restorePosition() {
+        let saved = defaults.string(forKey: "position").map(NSPointFromString)
+        place(at: saved)
+    }
+
+    private func place(at preferred: NSPoint?) {
+        guard let screen = NSScreen.main?.visibleFrame else { return }
+        let point = preferred.flatMap {
+            Placement.fit(NSRect(origin: $0, size: panel.frame.size), screens: NSScreen.screens.map { $0.visibleFrame })
+        }
+        panel.setFrameOrigin(point ?? NSPoint(x: screen.maxX - panel.frame.width - 18, y: screen.minY + 16))
+    }
+
+    private func rememberPosition() {
+        place(at: panel.frame.origin)
+        defaults.set(NSStringFromPoint(panel.frame.origin), forKey: "position")
     }
 
     @objc private func home() {
-        guard let screen = NSScreen.main?.visibleFrame else { return }
-        panel.setFrameOrigin(NSPoint(x: screen.maxX - panel.frame.width - 18, y: screen.minY + 16))
+        defaults.removeObject(forKey: "position")
+        place(at: nil)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }
