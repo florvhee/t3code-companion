@@ -41,6 +41,7 @@ struct Checks {
             precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, String(cString: sqlite3_errmsg(db)))
         }
         execute("""
+            PRAGMA journal_mode = WAL;
             CREATE TABLE orchestration_v2_projection_threads(thread_id, archived_at, deleted_at, title);
             CREATE TABLE orchestration_v2_projection_runs(thread_id, ordinal, status);
             CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id, resolved_at, status, payload);
@@ -68,11 +69,15 @@ struct Checks {
                 (1,NULL,'pending','private'), (1,NULL,'pending',''), (2,NULL,'pending',''),
                 (3,NULL,'pending',''), (4,1,'pending',''), (5,NULL,'cancelled','');
             """)
+        let wal = URL(fileURLWithPath: url.path + "-wal")
+        let logBefore = try Data(contentsOf: wal)
+        precondition(!logBefore.isEmpty)
         let bytes = try Data(contentsOf: url)
         precondition(LocalStatus.read(path: url.path) ==
                      Activity(working: 2, questions: 1, decisions: 1, completed: 2, failed: 1))
         let after = try Data(contentsOf: url)
-        precondition(bytes == after)
+        let logAfter = try Data(contentsOf: wal)
+        precondition(bytes == after && logBefore == logAfter)
         execute("UPDATE workflow_runs SET status = 'completed' WHERE run_id = 'a'")
         precondition(LocalStatus.read(path: url.path)?.decisions == 0)
         precondition(LocalStatus.restrictReads(db))
