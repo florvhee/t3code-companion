@@ -44,7 +44,7 @@ enum Fox {
         draw()
     }
 
-    static func draw(_ pose: Pose, size: NSSize) {
+    static func draw(_ pose: Pose, size: NSSize, inputCount: Int = 0) {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         var scale = AffineTransform()
@@ -78,7 +78,7 @@ enum Fox {
             if pose.laptop > 0 { computer(pose) }
         }
         if pose.cheer > 0 { sparkles(pose) }
-        badge(pose)
+        badge(pose, count: inputCount)
     }
 
     private static func tail(_ angle: CGFloat) {
@@ -162,11 +162,11 @@ enum Fox {
         }
     }
 
-    private static func badge(_ pose: Pose) {
+    private static func badge(_ pose: Pose, count: Int) {
         let mark: String
         switch pose.mood {
         case .resting: mark = "z"
-        case .waiting: mark = "?"
+        case .waiting: mark = count > 99 ? "99+" : count > 0 ? String(count) : "?"
         case .happy: mark = "✦"
         case .failed: mark = "!"
         case .offline: mark = ""
@@ -182,7 +182,8 @@ enum Fox {
                     oval(offset * 7 - 2.4, -1.5 - lift * 4, 4.8, 4.8, ink)
                 }
             } else {
-                let attrs: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:22,weight:.heavy),.foregroundColor:ink]
+                let size: CGFloat = mark.count == 1 ? 22 : mark.count == 2 ? 17 : 12
+                let attrs: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:size,weight:.heavy),.foregroundColor:ink]
                 let text = mark as NSString, s = text.size(withAttributes:attrs)
                 text.draw(at:NSPoint(x:-s.width/2,y:-s.height/2-1),withAttributes:attrs)
             }

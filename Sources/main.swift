@@ -1,11 +1,14 @@
 import AppKit
 
 if CommandLine.arguments.contains("--status") {
-    guard let snapshot = LocalStatus.read() else {
+    guard let snapshot = ActivityReport(sources: [LocalStatus()], showTitles: false).activity else {
         print(Mood.offline.label)
         exit(1)
     }
-    print("En cours \(snapshot.working) · Demandes \(snapshot.questions) · Décisions \(snapshot.decisions)")
+    print([
+        "En cours \(snapshot.working)", "En attente \(snapshot.waiting)", "Demandes \(snapshot.questions)",
+        "Décisions \(snapshot.decisions)", "Terminés (24 h) \(snapshot.completed)", "Échecs (24 h) \(snapshot.failed)"
+    ].joined(separator: " · "))
     exit(0)
 }
 
