@@ -1,12 +1,17 @@
 import AppKit
+import SwiftUI
 
 final class PetView: NSView {
     override var isFlipped: Bool { true }
     private var animation = FoxAnimation()
     private var pose = Pose(.resting, at: 0)
     var reducedMotion = false
+    var onClick: (() -> Void)?
+    private var press: NSEvent?
+    private var inputCount = 0
 
-    func display(_ mood: Mood, at now: TimeInterval) {
+    func display(_ mood: Mood, at now: TimeInterval, inputCount: Int = 0) {
+        self.inputCount = inputCount
         animation.change(to: mood, at: now)
         tick(at: now)
     }
@@ -19,14 +24,38 @@ final class PetView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.setFill()
         dirtyRect.fill(using: .copy)
-        Fox.draw(pose, size: bounds.size)
+        Fox.draw(pose, size: bounds.size, inputCount: inputCount)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    override func mouseDown(with event: NSEvent) { press = event }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let press else { return }
+        let start = press.locationInWindow, end = event.locationInWindow
+        guard hypot(start.x - end.x, start.y - end.y) >= 3 else { return }
+        self.press = nil
+        window?.performDrag(with: press)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard press != nil else { return }
+        press = nil
+        onClick?()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
 }
 
-final class Companion: NSObject, NSApplicationDelegate {
+final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let sources: [ActivitySource] = [LocalStatus()]
+    private let model = ActivityModel()
+    private let popover = NSPopover()
+    private let queue = DispatchQueue(label: "be.galaadh.pet.activity", qos: .utility)
+    private var demoMood = Mood.resting
     private let pet = PetView(frame: NSRect(x: 0, y: 0, width: 120, height: 108))
     private lazy var panel = NSPanel(contentRect: pet.frame,
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -38,7 +67,7 @@ final class Companion: NSObject, NSApplicationDelegate {
     private var reactions = Reactions()
     private var demo = CommandLine.arguments.contains("--demo")
     private var index = 0
-    private var reading = false
+    private var reading: Int?
     private var animation: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -50,6 +79,20 @@ final class Companion: NSObject, NSApplicationDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = pet
         pet.menu = menu
+        pet.onClick = { [weak self] in self?.toggleActivity() }
+        pet.setAccessibilityElement(true)
+        pet.setAccessibilityRole(.button)
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.animates = false
+        let content = ActivityPanel(model: model, toggleTitles: { [weak self] in
+            guard let self, self.popover.isShown else { return }
+            self.model.setTitles(!self.model.showTitles)
+            self.refresh()
+        }, close: { [weak self] in self?.popover.performClose(nil) })
+        let host = NSHostingController(rootView: content)
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.menu = menu
         let size = NSSize(width: 21, height: 19)
@@ -59,6 +102,7 @@ final class Companion: NSObject, NSApplicationDelegate {
         }
         menu.addItem(status)
         menu.addItem(.separator())
+        add(NSMenuItem(), "Afficher l’activité", #selector(toggleActivity))
         add(visibility, "Masquer Pico", #selector(toggleVisibility))
         add(NSMenuItem(), "Replacer en bas à droite", #selector(home))
         add(preview, "", #selector(toggleDemo))
@@ -97,36 +141,69 @@ final class Companion: NSObject, NSApplicationDelegate {
         animation = timer
     }
 
+    @objc private func toggleActivity() {
+        if popover.isShown { popover.performClose(nil); return }
+        let anchor: NSView? = panel.isVisible ? pet : item.button
+        guard let anchor else { return }
+        if demo {
+            demoMood = .waiting
+            apply(ActivityReport(sources: [DemoSource(mood: demoMood)], showTitles: false), revision: model.revision)
+        }
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
+        if !demo { refresh() }
+    }
+
+    func popoverWillClose(_ notification: Notification) {
+        model.setTitles(false)
+        refresh()
+    }
+
     private func refresh() {
         preview.title = demo ? "Revenir à T3" : "Voir les animations"
+        let revision = model.revision
+        let titles = model.showTitles
         if demo {
-            show(Mood.allCases[index % Mood.allCases.count], demo: true)
-            index += 1
+            if !popover.isShown {
+                demoMood = Mood.allCases[index % Mood.allCases.count]
+                index += 1
+            }
+            apply(ActivityReport(sources: [DemoSource(mood: demoMood)], showTitles: titles), revision: revision)
             return
         }
-        guard !reading else { return }
-        reading = true
-        DispatchQueue.global(qos: .utility).async {
-            let activity = LocalStatus.read()
+        guard reading != revision else { return }
+        reading = revision
+        queue.async { [sources] in
+            let report = ActivityReport(sources: sources, showTitles: titles)
             DispatchQueue.main.async {
-                self.reading = false
+                if self.reading == revision { self.reading = nil }
                 guard !self.demo else { return }
-                let mood = self.reactions.update(activity, now: ProcessInfo.processInfo.systemUptime)
-                self.show(mood, demo: false)
+                self.apply(report, revision: revision)
             }
         }
     }
 
-    private func show(_ mood: Mood, demo: Bool) {
-        pet.display(mood, at: ProcessInfo.processInfo.systemUptime)
-        let label = (demo ? "Démo · " : "Pico · ") + mood.label
+    private func apply(_ report: ActivityReport, revision: Int) {
+        guard model.accept(report, revision: revision) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let activity = report.activity
+        let count = activity?.inputCount ?? 0
+        let mood = demo ? demoMood : reactions.update(activity, now: now)
+        pet.display(mood, at: now, inputCount: count)
+        let message = count == 0 ? mood.label : count == 1 ? "1 réponse attendue" : "\(count) réponses attendues"
+        var label = (demo ? "Démo · " : "Pico · ") + message
+        if let agents = activity?.agents, agents > 0 {
+            label += " · " + Activity.agentLabel(agents)
+        }
         status.title = label
         pet.toolTip = label
+        pet.setAccessibilityLabel(label + " · Afficher l’activité")
         item.button?.toolTip = label
-        item.button?.title = mood == .waiting ? " ?" : mood == .failed ? " !" : ""
+        item.button?.title = count > 0 ? " \(count)" : mood == .failed ? " !" : ""
     }
 
     @objc private func toggleDemo() {
+        popover.performClose(nil)
+        model.setTitles(false)
         demo.toggle()
         index = 0
         reactions = Reactions()
@@ -135,6 +212,7 @@ final class Companion: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleVisibility() {
+        popover.performClose(nil)
         if panel.isVisible { panel.orderOut(nil) }
         else { ensureVisible(); panel.orderFrontRegardless() }
         visibility.title = panel.isVisible ? "Masquer Pico" : "Afficher Pico"
