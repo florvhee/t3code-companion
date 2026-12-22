@@ -1,6 +1,6 @@
 # Galaadh Pet · Pico
 
-Pico est un petit renard pour macOS qui réagit à l’activité locale de T3 Code. Son panneau reste au-dessus des fenêtres sans prendre le focus.
+Pico le renard et Moka le chat réagissent à l’activité locale de T3 Code. La mascotte reste au-dessus des fenêtres du Mac sans prendre le focus.
 
 ## Essayer
 
@@ -12,11 +12,21 @@ Sur un Mac avec les outils de développement Apple et Swift 5.7 ou plus récent,
 open ".build/Galaadh Pet.app"
 ```
 
+## Choisir une mascotte
+
+Un clic droit sur la mascotte ou un clic sur son icône dans la barre des menus ouvre le menu **Mascotte**. Choisis **Pico · Renard** ou **Moka · Chat**. Les deux suivent les mêmes tâches. Le choix et la dernière position déposée sont mémorisés sur ce Mac. Si l’écran manque au démarrage, la mascotte revient en bas à droite.
+
+- Clique sur une oreille, le museau ou la queue pour obtenir trois réactions différentes. Le clic ouvre toujours l’activité. Les demandes gardent leur bulle.
+- Glisse la mascotte pour la soulever. Elle rebondit quand tu la poses. Le menu « Replacer en bas à droite » réinitialise la position.
+- Quand la mascotte se repose, elle peut bâiller ou s’étirer. Au travail, elle prend parfois une gorgée de café. Le premier geste peut arriver après 90 secondes, puis toutes les trois à six minutes. Les demandes et le panneau ouvert ont priorité.
+
 ## Lire l’activité
 
 - **La bulle** compte les fils et les workflows qui demandent une intervention. Deux questions dans le même fil donnent un seul point au compteur. Au-delà de 99, la bulle affiche « 99+ ». La barre des menus garde le nombre exact, même si Pico est masqué.
 - **Un clic sur Pico** ouvre les compteurs. « Afficher les titres » montre les fils et les workflows classés par état, avec la machine et l’heure. Les éléments les plus récents arrivent en premier dans chaque groupe. La flèche à droite d’un fil local ouvre celui-ci dans T3 Code. Les workflows se consultent dans Workflows. « Masquer les titres » revient aux compteurs. La fermeture du panneau remasque les titres.
-- **Glisse Pico** pour le déplacer. Un clic droit ou l’icône dans la barre des menus donne accès à l’activité, aux commandes pour masquer ou replacer Pico, à la démo et au bouton pour quitter. Aucun démarrage automatique.
+- **À toi** donne l’âge de la plus ancienne demande ouverte. Le détail donne la durée par fil ou workflow depuis la première demande encore ouverte. Une attente technique garde son propre groupe.
+- **Nouveau** signale un résultat terminé ou en échec depuis la dernière consultation du panneau, dans la fenêtre des 24 dernières heures. Le dernier sous-agent peut finir après son fil. Sa fin compte aussi. À la fermeture du panneau, même avec les titres masqués, la dernière lecture réussie sert de repère. La démo ne le modifie pas.
+- La barre des menus permet de masquer la mascotte, de voir l’activité ou de quitter. Aucun démarrage automatique.
 
 | Groupe | Que compte Pico ? |
 | --- | --- |
@@ -31,7 +41,7 @@ Pico suit la dernière exécution de chaque fil non archivé et non supprimé, a
 
 ## Essayer la démo
 
-Sélectionne « Voir les animations » pour faire défiler les expressions toutes les trois secondes. Clique sur Pico pour figer un exemple fictif avec deux réponses attendues. Referme le panneau pour reprendre la démo. « Revenir à T3 » rétablit l’activité réelle.
+Sélectionne « Voir les animations » pour faire défiler les six expressions puis le bâillement, l’étirement et le café toutes les trois secondes. Clique sur Pico pour figer un exemple fictif avec deux réponses attendues. Referme le panneau pour reprendre la démo. « Revenir à T3 » rétablit l’activité réelle.
 
 Pour démarrer directement en démo sans ouvrir la base de T3, utilise cette commande.
 
@@ -48,11 +58,11 @@ open -n ".build/Galaadh Pet.app" --args --demo
 | Il sursaute, baisse les oreilles et secoue la tête. | Une tâche vient d’échouer |
 | Il cherche du regard pendant que trois points s’animent. | Données locales indisponibles |
 
-Les mouvements se dessinent en temps réel et respectent le réglage macOS de réduction des animations. Masquer le panneau suspend le rafraîchissement de l’animation. Pour exporter un aperçu des six animations après compilation, lance `.build/artwork .build/Pico.gif`.
+Core Animation lit une boucle de quatre secondes préparée en arrière-plan pour l’état affiché. La cadence est de 24 images par seconde en activité et 12 au repos. Les transitions et les gestes courts sont dessinés à la demande. Masquer la mascotte arrête la boucle. Le réglage macOS de réduction des animations fixe chaque état et désactive les gestes. Pour exporter un aperçu des six animations après compilation, lance `.build/artwork .build/Pico.gif`.
 
 ## Données et limites
 
-Toutes les trois secondes, Pico interroge `~/.t3/userdata/statev2.sqlite` en lecture seule. Par défaut, la requête ne sélectionne aucun titre et SQLite en refuse la lecture. Seul « Afficher les titres » autorise temporairement les deux colonnes de titres. Ce mode utilise aussi l’identifiant local de l’environnement pour former les liens des fils. Le panneau écarte les lectures périmées après un changement de visibilité. Pico ne stocke aucun titre sur disque et ne consulte jamais les messages, le texte des questions ou les résultats. Les titres eux-mêmes peuvent contenir des informations sensibles.
+Toutes les trois secondes, Pico interroge `~/.t3/userdata/statev2.sqlite` en lecture seule. Par défaut, la requête ne sélectionne aucun titre et SQLite en refuse la lecture. Seul « Afficher les titres » autorise temporairement les deux colonnes de titres. Ce mode utilise aussi l’identifiant local de l’environnement pour former les liens des fils. Le panneau écarte les lectures périmées après un changement de visibilité. Les préférences locales gardent uniquement le choix de mascotte, sa position et l’heure de la dernière consultation. Pico ne stocke aucun titre sur disque et ne consulte jamais les messages, le texte des questions ou les résultats. Les titres eux-mêmes peuvent contenir des informations sensibles.
 
 Seule la source « Mac » est active. Aucun accès réseau, clé d’API ou accès à l’écran. La démo utilise des données fictives. Pour ajouter une machine plus tard, une autre implémentation de `ActivitySource` devra fournir des éléments datés par état et respecter le choix de confidentialité. Le regroupement distingue une machine indisponible d’une machine sans activité.
 

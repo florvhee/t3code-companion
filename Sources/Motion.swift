@@ -11,6 +11,9 @@ struct Pose {
     var raisedPaw: CGFloat = 0, wave: CGFloat = 0
     var jump: CGFloat = 0, crouch: CGFloat = 0, cheer: CGFloat = 0
     var badge: CGFloat = 0
+    var wink: CGFloat = 0, pink: CGFloat = 0, heart: CGFloat = 0, sweep: CGFloat = 0
+    var cup: CGFloat = 0, sip: CGFloat = 0, yawn: CGFloat = 0
+    var awake = false
 
     init(_ mood: Mood, at seconds: TimeInterval) {
         self.mood = mood
@@ -111,12 +114,12 @@ struct Pose {
     }
 }
 
-private func smooth(_ value: CGFloat) -> CGFloat {
+func smooth(_ value: CGFloat) -> CGFloat {
     let x = max(0, min(1, value))
     return x * x * (3 - 2 * x)
 }
 
-struct FoxAnimation {
+struct PetAnimation {
     private(set) var mood = Mood.resting
     private var start: TimeInterval = 0
     private var previous: Pose?
@@ -126,6 +129,10 @@ struct FoxAnimation {
         previous = sample(at: now)
         mood = next
         start = now
+    }
+
+    func phase(at now: TimeInterval) -> TimeInterval {
+        max(0, now - start).truncatingRemainder(dividingBy: 4)
     }
 
     func sample(at now: TimeInterval, reducedMotion: Bool = false) -> Pose {

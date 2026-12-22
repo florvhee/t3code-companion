@@ -8,8 +8,9 @@ struct Checks {
         try storage()
         sourcesAndPrivacy()
         motion()
+        gesturesAndPosition()
         rendering()
-        print("OK · Reactions, local activity, subagents, privacy, multiple sources, motion and six animated poses")
+        print("OK · Reactions, local activity, subagents, privacy, multiple sources, placement, wait times, new results, gestures and both mascots")
     }
 
     static func reactions() {
@@ -53,7 +54,7 @@ struct Checks {
             PRAGMA journal_mode = WAL;
             CREATE TABLE orchestration_v2_projection_threads(thread_id, archived_at, deleted_at, title);
             CREATE TABLE orchestration_v2_projection_runs(thread_id, ordinal, status, requested_at, completed_at);
-            CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id, resolved_at, status, kind, payload_json);
+            CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id, resolved_at, status, kind, payload_json, created_at);
             CREATE TABLE orchestration_v2_projection_subagents(
                 subagent_id, thread_id, child_thread_id, status, started_at, completed_at, payload_json);
             CREATE TABLE messages(body);
@@ -61,7 +62,7 @@ struct Checks {
         precondition(read().activity == nil)
         execute("""
             CREATE TABLE workflow_runs(run_id, status, updated_at, ended_at, title, result_json);
-            CREATE TABLE workflow_steps(run_id, kind, status, thread_id);
+            CREATE TABLE workflow_steps(run_id, kind, status, thread_id, started_at);
             """)
         precondition(read().activity == Activity())
         execute("""
@@ -69,7 +70,7 @@ struct Checks {
                 ('a','waiting','Confirm',NULL), ('b','waiting','Timer',NULL),
                 ('c','completed','Report','2026-03-05T08:00:00.000Z'), ('d','running','Live',NULL),
                 ('e','completed','Expired','2026-03-04T11:59:59.999Z'), ('f','paused','Paused',NULL);
-            INSERT INTO workflow_steps VALUES ('a','ask','running',NULL), ('a','ask','running',NULL),
+            INSERT INTO workflow_steps(run_id,kind,status,thread_id) VALUES ('a','ask','running',NULL), ('a','ask','running',NULL),
                 ('b','sleep','running',NULL), ('c','ask','running',NULL), ('d','agent','running',9);
             """)
         precondition(read().activity == Activity(working: 1, waiting: 2, decisions: 1, completed: 1))
@@ -87,12 +88,16 @@ struct Checks {
                 (11,1,'interrupted',NULL), (12,1,'waiting',NULL);
             INSERT INTO orchestration_v2_projection_subagents(subagent_id,thread_id,child_thread_id,status)
                 VALUES ('original',1,8,'completed');
-            INSERT INTO orchestration_v2_projection_runtime_requests VALUES
+            INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES
                 (1,NULL,'pending','user_input','private'), (1,NULL,'pending','command',''),
                 (2,NULL,'pending','permission',''), (3,NULL,'pending','command',''),
                 (4,1,'pending','file-read',''), (5,NULL,'cancelled','file-change',''),
                 (6,NULL,'expired','permission',''), (7,NULL,'pending','dynamic_tool_call',''),
                 (7,NULL,'pending','auth_refresh','');
+            UPDATE orchestration_v2_projection_runtime_requests SET created_at = '2026-03-05T11:58:00.000Z';
+            UPDATE orchestration_v2_projection_runtime_requests SET created_at = '2026-03-05T10:52:00.000Z'
+                WHERE kind = 'user_input';
+            UPDATE workflow_steps SET started_at = '2026-03-05T11:48:00Z' WHERE run_id = 'a';
             """)
         let wal = URL(fileURLWithPath: url.path + "-wal")
         let logBefore = try Data(contentsOf: wal)
@@ -102,6 +107,16 @@ struct Checks {
         precondition(hidden.activity == Activity(working: 2, waiting: 4, questions: 1, decisions: 1, completed: 2, failed: 1))
         precondition(visible.activity == hidden.activity && visible.activity?.inputCount == 2)
         precondition(hidden.rows.allSatisfy { $0.item.title == nil && $0.item.threadLink == nil })
+        let model = ActivityModel(seenThrough: now.addingTimeInterval(-3 * 3600))
+        precondition(model.accept(hidden, revision: 0, readAt: now))
+        precondition(model.age(hidden.rows[0].item.date!) == "12 min")
+        precondition(model.age(hidden.rows[1].item.date!) == "1 h 8 min")
+        precondition(model.age(now) == "< 1 min")
+        precondition(hidden.rows.filter(model.isNew).count == 1)
+        precondition(visible.rows.filter(model.isNew).first?.item.title == "Error")
+        precondition(!model.accept(hidden, revision: 1, readAt: now.addingTimeInterval(60)))
+        precondition(model.endVisit() == now && !hidden.rows.contains(where: model.isNew))
+        precondition(model.endVisit() == nil)
         let link = visible.rows.first { $0.item.title == "Review" }?.item.threadLink
         precondition(link?.absoluteString == "t3code://threads/\(environment)/1")
         precondition(visible.rows.filter { $0.item.kind == .workflow }.allSatisfy { $0.item.threadLink == nil })
@@ -121,7 +136,7 @@ struct Checks {
             UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved' WHERE thread_id = 1;
             """)
         precondition(read().activity?.inputCount == 0)
-        execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES (8,NULL,'pending','permission','')")
+        execute("INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES (8,NULL,'pending','permission','')")
         precondition(read().activity?.inputCount == 1)
         delegation(execute: execute, read: read)
         for titles in [false, true] {
@@ -165,7 +180,7 @@ struct Checks {
         precondition(read(false).activity == Activity(working: 1, agents: 2))
         execute("""
             UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE thread_id = 4;
-            INSERT INTO orchestration_v2_projection_runtime_requests VALUES (8,NULL,'pending','permission','');
+            INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES (8,NULL,'pending','permission','');
             """)
         let asks = read(false).activity
         precondition(asks == Activity(waiting: 1, questions: 1, agents: 2))
@@ -180,7 +195,13 @@ struct Checks {
         execute("UPDATE orchestration_v2_projection_subagents SET status = 'cancelled' WHERE subagent_id = 'native'")
         precondition(read(false).activity == Activity(waiting: 1, agents: 1))
         precondition(fox.update(read(false).activity, now: 2) == .working)
-        execute("UPDATE orchestration_v2_projection_subagents SET status = 'completed' WHERE subagent_id = 'nested'")
+        let viewed = ISO8601DateFormatter().date(from: "2026-03-05T11:00:00Z")!
+        let model = ActivityModel(seenThrough: viewed)
+        execute("""
+            UPDATE orchestration_v2_projection_subagents SET status = 'completed',
+                completed_at = '2026-03-05T11:01:00.000Z' WHERE subagent_id = 'nested';
+            """)
+        precondition(read(false).rows.filter(model.isNew).count == 1)
         let finished = read(false).activity
         precondition(finished == Activity(completed: 1))
         precondition(fox.update(finished, now: 3) == .happy)
@@ -214,7 +235,7 @@ struct Checks {
     }
 
     static func motion() {
-        var fox = FoxAnimation()
+        var fox = PetAnimation()
         fox.change(to: .working, at: 100)
         let opening = fox.sample(at: 100.12)
         precondition(opening.laptop > 0 && opening.laptop < 1)
@@ -235,37 +256,78 @@ struct Checks {
         precondition(fox.sample(at: 113).raisedPaw == 1)
     }
 
-    @MainActor static func rendering() {
-        let app = NSApplication.shared
-        app.setActivationPolicy(.prohibited)
-        let view = PetView(frame: NSRect(x: 0, y: 0, width: 120, height: 108))
-        let panel = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.contentView = view
-        func frame(at time: TimeInterval) -> Data {
-            view.tick(at: time)
-            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            return bitmap.representation(using: .png, properties: [:])!
-        }
+    static func gesturesAndPosition() {
+        precondition(Gesture.touch(x: 0.18, y: 0.2) == .ear(right: false))
+        precondition(Gesture.touch(x: 0.61, y: 0.2) == .ear(right: true))
+        precondition(Gesture.touch(x: 0.43, y: 0.52) == .nose)
+        precondition(Gesture.touch(x: 0.88, y: 0.75) == .tail)
+        var moments = LifeMoments()
+        precondition(moments.due(after: 60, mood: .resting, available: true) == nil)
+        precondition(moments.due(after: 91, mood: .resting, available: false) == nil)
+        precondition(moments.due(after: 91, mood: .waiting, available: true) == nil)
+        precondition(moments.due(after: 91, mood: .working, available: true) == .coffee)
+        precondition(moments.due(after: 92, mood: .working, available: true) == nil)
+        precondition(moments.due(after: 500, mood: .resting, available: true) == .stretch)
+        precondition(moments.due(after: 900, mood: .resting, available: true) == .yawn)
+        let screen = NSRect(x: 0, y: 25, width: 900, height: 600)
+        let other = NSRect(x: -900, y: 25, width: 900, height: 600)
+        let pet = NSRect(x: -300, y: 70, width: 120, height: 108)
+        precondition(Placement.fit(pet, screens: [screen, other]) == pet.origin)
+        precondition(Placement.fit(pet, screens: [screen]) == nil)
+        precondition(Placement.fit(pet.offsetBy(dx: 1150, dy: -60), screens: [screen]) == NSPoint(x:780,y:25))
+    }
 
+    @MainActor static func rendering() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        func pixels(_ image: CGImage) -> Data { image.dataProvider!.data! as Data }
         var pictures = Set<Data>()
-        for (index, mood) in Mood.allCases.enumerated() {
-            let start = Double(index * 10)
-            view.reducedMotion = false
-            view.display(mood, at: start)
-            let samples = [0.30, 0.62, 1.28, 1.76, 2.55, 3.1].map { frame(at: start + $0) }
-            precondition(Set(samples).count >= 5, "Static gesture for \(mood)")
-            pictures.insert(samples[1])
-            view.reducedMotion = true
-            precondition(frame(at: start + 3.4) == frame(at: start + 4.65))
+        for mascot in Mascot.allCases {
+            for mood in Mood.allCases {
+                let sprite = Sprite(mascot: mascot, mood: mood, count: 0)
+                let samples = [0.30, 0.62, 1.28, 1.76, 2.55, 3.1].map { pixels(sprite.image(Pose(mood, at: $0))) }
+                precondition(Set(samples).count >= 5, "Static gesture for \(mood)")
+                pictures.insert(samples[1])
+                var animation = PetAnimation()
+                animation.change(to: mood, at: 0)
+                let still = [3.4,4.65].map { pixels(sprite.image(animation.sample(at: $0, reducedMotion: true))) }
+                precondition(still[0] == still[1])
+            }
+            func badge(_ count: Int) -> Data {
+                pixels(Sprite(mascot: mascot, mood: .waiting, count: count).image(Pose(.waiting, at: 1)))
+            }
+            precondition(Set([1, 2, 12, 100].map(badge)).count == 4)
+            precondition(badge(100) == badge(101))
+            let actions: [Gesture] = [.ear(right:false), .ear(right:true), .nose, .tail, .lift, .land, .stretch, .yawn, .coffee]
+            for action in actions {
+                let sprite = Sprite(mascot: mascot, mood: .resting, count: 0)
+                let samples = (0...10).map { i in
+                    var pose = Pose(.resting, at: 0)
+                    action.apply(to: &pose, elapsed: action.duration * Double(i)/10)
+                    return pixels(sprite.image(pose))
+                }
+                precondition(Set(samples).count >= 4, "Missing gesture for \(action)")
+            }
         }
-        precondition(!panel.isVisible && pictures.count == Mood.allCases.count)
-        func badge(_ count: Int) -> Data {
-            view.display(.waiting, at: 100, inputCount: count)
-            return frame(at: 101)
-        }
-        precondition(Set([1, 2, 12, 100].map(badge)).count == 4)
-        precondition(badge(100) == badge(101))
+        precondition(pictures.count == 2 * Mood.allCases.count)
+        let view = PetView(frame: NSRect(x:0,y:0,width:120,height:108))
+        let panel = NSPanel(contentRect:view.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        panel.contentView = view
+        view.configure(visible:true,reducedMotion:false)
+        let working = Sprite(mascot:.moka,mood:.working,count:0)
+        view.display(working,at:ProcessInfo.processInfo.systemUptime)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.8))
+        let layer = view.layer!.sublayers!.first!
+        let loop = layer.animation(forKey:"cycle") as? CAKeyframeAnimation
+        precondition(loop?.values?.count == 96 && loop?.duration == 4 && !layer.isHidden)
+        view.display(working,at:ProcessInfo.processInfo.systemUptime)
+        precondition(layer.animation(forKey:"cycle") != nil)
+        view.play(.nose)
+        precondition(layer.isHidden && !view.canPlay)
+        view.configure(visible:true,reducedMotion:true)
+        precondition(layer.animationKeys() == nil && !view.canPlay)
+        view.configure(visible:true,reducedMotion:false)
+        view.configure(visible:false,reducedMotion:false)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+        precondition(!panel.isVisible && layer.animationKeys() == nil)
     }
 }
