@@ -12,22 +12,24 @@ Sur un Mac avec les outils de développement Apple et Swift 5.7 ou plus récent,
 open ".build/Galaadh Pet.app"
 ```
 
-Glisse Pico pour le déplacer. Un clic droit sur le renard ou un clic sur son icône dans la barre des menus permet de le masquer, de le replacer, de tester ses six expressions ou de quitter. Le réglage macOS de réduction des animations est respecté. Aucun démarrage automatique.
+Glisse Pico pour le déplacer. Un clic droit sur le renard ou un clic sur son icône dans la barre des menus permet de le masquer, de le replacer, de choisir « Voir les animations » ou de quitter. Le réglage macOS de réduction des animations est respecté. Aucun démarrage automatique.
 
-Pour essayer les expressions sans ouvrir la base de T3, démarre une nouvelle instance en mode démo.
+La démo passe d’un état au suivant toutes les trois secondes. Choisis « Revenir à T3 » pour retrouver l’activité réelle. Pour démarrer directement en démo sans ouvrir la base de T3, utilise cette commande.
 
 ```sh
 open -n ".build/Galaadh Pet.app" --args --demo
 ```
 
-| Expression | Signification |
+| Ce que fait Pico | Signification |
 | --- | --- |
-| Yeux fermés | Au repos |
-| Ordinateur | Un fil ou un workflow travaille |
-| Point d’interrogation | Une demande T3 ou une décision de workflow attend une réponse |
-| Étoile | Une tâche vient de se terminer |
-| Point d’exclamation | Une tâche vient d’échouer |
-| Points de suspension | Données locales indisponibles |
+| Il respire doucement, les yeux fermés, et remue une oreille. | Au repos |
+| Il tape des deux pattes sur son ordinateur et s’arrête pour lire. | Un fil ou un workflow travaille |
+| Il penche la tête et fait un signe de la patte. | Une réponse est attendue |
+| Il fait deux bonds, lève les pattes et agite la queue. | Une tâche vient de se terminer |
+| Il sursaute, baisse les oreilles et secoue la tête. | Une tâche vient d’échouer |
+| Il cherche du regard pendant que trois points s’animent. | Données locales indisponibles |
+
+Les mouvements se dessinent en temps réel. Masquer le panneau suspend le rafraîchissement de l’animation. Pour exporter un aperçu des six animations après compilation, lance `.build/artwork .build/Pico.gif`.
 
 ## Données et limites
 

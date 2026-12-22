@@ -2,17 +2,24 @@ import AppKit
 
 final class PetView: NSView {
     override var isFlipped: Bool { true }
-    var mood = Mood.resting {
-        didSet { needsDisplay = true }
+    private var animation = FoxAnimation()
+    private var pose = Pose(.resting, at: 0)
+    var reducedMotion = false
+
+    func display(_ mood: Mood, at now: TimeInterval) {
+        animation.change(to: mood, at: now)
+        tick(at: now)
     }
-    var phase: Double = 0 {
-        didSet { needsDisplay = true }
+
+    func tick(at now: TimeInterval) {
+        pose = animation.sample(at: now, reducedMotion: reducedMotion)
+        needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.setFill()
         dirtyRect.fill(using: .copy)
-        Fox.draw(mood: mood, phase: phase, size: bounds.size)
+        Fox.draw(pose, size: bounds.size)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -47,7 +54,7 @@ final class Companion: NSObject, NSApplicationDelegate {
         item.menu = menu
         let size = NSSize(width: 21, height: 19)
         item.button?.image = NSImage(size: size, flipped: true) { _ in
-            Fox.draw(mood: .happy, phase: 0, size: size)
+            Fox.draw(Pose(.happy, at: 0), size: size)
             return true
         }
         menu.addItem(status)
@@ -80,15 +87,18 @@ final class Companion: NSObject, NSApplicationDelegate {
 
     @objc private func updateAnimation() {
         animation?.invalidate()
-        pet.phase = 0
-        guard panel.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        animation = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
-            self?.pet.phase = ProcessInfo.processInfo.systemUptime
+        pet.reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        pet.tick(at: ProcessInfo.processInfo.systemUptime)
+        guard panel.isVisible, !pet.reducedMotion else { return }
+        let timer = Timer(timeInterval: 1.0 / 24, repeats: true) { [weak self] _ in
+            self?.pet.tick(at: ProcessInfo.processInfo.systemUptime)
         }
+        RunLoop.main.add(timer, forMode: .common)
+        animation = timer
     }
 
     private func refresh() {
-        preview.title = demo ? "Revenir à T3" : "Essayer les expressions"
+        preview.title = demo ? "Revenir à T3" : "Voir les animations"
         if demo {
             show(Mood.allCases[index % Mood.allCases.count], demo: true)
             index += 1
@@ -108,7 +118,7 @@ final class Companion: NSObject, NSApplicationDelegate {
     }
 
     private func show(_ mood: Mood, demo: Bool) {
-        pet.mood = mood
+        pet.display(mood, at: ProcessInfo.processInfo.systemUptime)
         let label = (demo ? "Démo · " : "Pico · ") + mood.label
         status.title = label
         pet.toolTip = label

@@ -6,8 +6,9 @@ struct Checks {
     static func main() throws {
         reactions()
         try storage()
+        motion()
         rendering()
-        print("OK · Reactions, local counts, data boundaries, panel and drawings")
+        print("OK · Reactions, local counts, data boundaries, motion and six animated poses")
     }
 
     static func reactions() {
@@ -88,6 +89,28 @@ struct Checks {
         }
     }
 
+    static func motion() {
+        var fox = FoxAnimation()
+        fox.change(to: .working, at: 100)
+        let opening = fox.sample(at: 100.12)
+        precondition(opening.laptop > 0 && opening.laptop < 1)
+        precondition(fox.sample(at: 100.4).tap > 0 && fox.sample(at: 100.58).tap < 0)
+
+        // A poll of the same state must not restart a gesture or replay a celebration.
+        fox.change(to: .happy, at: 101)
+        precondition(fox.sample(at: 101).laptop == 1)
+        fox.change(to: .happy, at: 101.5)
+        precondition(fox.sample(at: 101.62).jump > 12)
+        precondition(fox.sample(at: 102.34).jump > 8)
+        precondition(fox.sample(at: 105.62).jump == 0)
+        precondition(fox.sample(at: 101.62, reducedMotion: true).jump == 0)
+
+        fox.change(to: .waiting, at: 108)
+        precondition(fox.sample(at: 109).raisedPaw == 1)
+        precondition(fox.sample(at: 111).raisedPaw == 0)
+        precondition(fox.sample(at: 113).raisedPaw == 1)
+    }
+
     @MainActor static func rendering() {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
@@ -95,12 +118,23 @@ struct Checks {
         let panel = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.contentView = view
-        var pictures = Set<Data>()
-        for mood in Mood.allCases {
-            view.mood = mood
+        func frame(at time: TimeInterval) -> Data {
+            view.tick(at: time)
             let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
             view.cacheDisplay(in: view.bounds, to: bitmap)
-            pictures.insert(bitmap.representation(using: .png, properties: [:])!)
+            return bitmap.representation(using: .png, properties: [:])!
+        }
+
+        var pictures = Set<Data>()
+        for (index, mood) in Mood.allCases.enumerated() {
+            let start = Double(index * 10)
+            view.reducedMotion = false
+            view.display(mood, at: start)
+            let samples = [0.30, 0.62, 1.28, 1.76, 2.55, 3.1].map { frame(at: start + $0) }
+            precondition(Set(samples).count >= 5, "Static gesture for \(mood)")
+            pictures.insert(samples[1])
+            view.reducedMotion = true
+            precondition(frame(at: start + 3.4) == frame(at: start + 4.65))
         }
         precondition(!panel.isVisible && pictures.count == Mood.allCases.count)
     }
