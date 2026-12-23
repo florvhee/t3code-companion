@@ -15,7 +15,7 @@ enum Placement {
 final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let local = LocalStatus()
     private lazy var sources: [ActivitySource] = [local]
-    private var openingRequest = false
+    private var openingT3 = false
     private let model = ActivityModel(seenThrough: UserDefaults.standard.object(forKey: "lastVisit") as? Date ?? Date())
     private let popover = NSPopover()
     private let options = NSPopover()
@@ -53,7 +53,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         options.animates = false
         pet.onOptions = { [weak self] in self?.toggleOptions() }
         pet.onClick = { [weak self] in self?.toggleActivity() }
-        pet.onOpenRequest = { [weak self] in self?.openRequest() }
+        pet.onOptionClick = { [weak self] in self?.openT3() }
         pet.onDrop = { [weak self] in self?.rememberPosition() }
         pet.setAccessibilityElement(true)
         pet.setAccessibilityRole(.button)
@@ -159,25 +159,25 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         options.show(relativeTo: pet.bounds, of: pet, preferredEdge: .maxY)
     }
 
-    private func openRequest() {
-        guard !openingRequest else { return }
+    private func openT3() {
+        guard !openingT3 else { return }
         guard !demo else { showActivity(); return }
-        openingRequest = true
+        openingT3 = true
         let revision = model.revision
         queue.async { [local] in
-            let link = local.pendingThreadLink()
+            let destination = local.shortcutDestination()
             DispatchQueue.main.async {
                 guard !self.demo, self.model.revision == revision, self.panel.isVisible else {
-                    self.openingRequest = false
+                    self.openingT3 = false
                     return
                 }
-                guard let link else {
-                    self.openingRequest = false
+                guard let destination else {
+                    self.openingT3 = false
                     self.showActivity()
                     return
                 }
-                T3Code.open(link) { opened in
-                    self.openingRequest = false
+                destination.open { opened in
+                    self.openingT3 = false
                     guard !self.demo, self.model.revision == revision, self.panel.isVisible else { return }
                     if opened { self.popover.performClose(nil) } else { self.showActivity() }
                 }
@@ -264,11 +264,18 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         updateAnimation()
         let message = count == 0 ? mood.label : count == 1 ? "1 réponse attendue" : "\(count) réponses attendues"
         var label = (demo ? "Démo · " : mascot.rawValue + " · ") + message
-        if let agents = model.report?.activity?.agents, agents > 0 {
+        let activity = model.report?.activity
+        if let agents = activity?.agents, agents > 0 {
             label += " · " + Activity.agentLabel(agents)
         }
         status.title = label
-        pet.toolTip = demo ? label : label + "\n⌥ + clic pour ouvrir le fil qui attend ta réponse"
+        let shortcut: String
+        if mood == .offline || count > 1 || activity?.decisions == 1 {
+            shortcut = "Afficher l’activité"
+        } else {
+            shortcut = count == 0 ? "Revenir à T3 Code" : "Ouvrir le fil qui attend ta réponse"
+        }
+        pet.toolTip = demo ? label : label + "\n⌥ + clic · " + shortcut
         pet.setAccessibilityLabel(label + " · Afficher l’activité")
         item.button?.toolTip = label
         item.button?.title = count > 0 ? " \(count)" : mood == .failed ? " !" : ""
