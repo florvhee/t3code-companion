@@ -71,17 +71,31 @@ private extension ActivityState {
     }
 }
 
-enum T3Code {
-    static func open(_ link: URL, completion: @escaping (Bool) -> Void) {
+extension T3Destination {
+    func open(completion: @escaping (Bool) -> Void) {
         let workspace = NSWorkspace.shared
-        guard link.scheme == "t3code", link.host == "threads",
-              let app = workspace.urlForApplication(toOpen: link),
-              Bundle(url: app)?.bundleIdentifier == "com.t3tools.t3code" else {
-            completion(false)
-            return
+        let bundleID = "com.t3tools.t3code"
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        let finished: (NSRunningApplication?, Error?) -> Void = { app, error in
+            let opened = app != nil && error == nil
+            DispatchQueue.main.async { completion(opened) }
         }
-        workspace.open([link], withApplicationAt: app, configuration: .init()) { _, error in
-            DispatchQueue.main.async { completion(error == nil) }
+        switch self {
+        case .application:
+            guard let app = workspace.urlForApplication(withBundleIdentifier: bundleID) else {
+                completion(false)
+                return
+            }
+            workspace.openApplication(at: app, configuration: config, completionHandler: finished)
+        case .thread(let link):
+            guard link.scheme == "t3code", link.host == "threads",
+                  let app = workspace.urlForApplication(toOpen: link),
+                  Bundle(url: app)?.bundleIdentifier == bundleID else {
+                completion(false)
+                return
+            }
+            workspace.open([link], withApplicationAt: app, configuration: config, completionHandler: finished)
         }
     }
 }
@@ -94,7 +108,7 @@ struct ActivityPanel: View {
 
     private func openThread(_ link: URL) {
         let revision = model.revision
-        T3Code.open(link) { opened in
+        T3Destination.thread(link).open { opened in
             guard revision == model.revision else { return }
             if opened { close() } else { openError = true }
         }

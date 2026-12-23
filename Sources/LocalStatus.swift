@@ -12,6 +12,11 @@ private let readable: [String: Set<String>] = [
     "workflow_steps": ["run_id", "thread_id", "kind", "status", "started_at"],
 ]
 
+enum T3Destination: Equatable {
+    case application
+    case thread(URL)
+}
+
 struct LocalStatus: ActivitySource {
     let name = "Mac"
     var path = FileManager.default.homeDirectoryForCurrentUser
@@ -129,11 +134,12 @@ struct LocalStatus: ActivitySource {
         read(showTitles ? .titles : .summary, since: since)
     }
 
-    // Resolve only on demand. A workflow or a second request makes the target ambiguous.
-    func pendingThreadLink() -> URL? {
-        guard let requests = read(.shortcut, since: Date())?.filter({ $0.state == .input }),
-              requests.count == 1 else { return nil }
-        return requests[0].threadLink
+    // Only a successful read can distinguish an empty inbox from an unavailable one.
+    func shortcutDestination() -> T3Destination? {
+        guard let requests = read(.shortcut, since: Date())?.filter({ $0.state == .input }) else { return nil }
+        if requests.isEmpty { return .application }
+        guard requests.count == 1, let link = requests[0].threadLink else { return nil }
+        return .thread(link)
     }
 
     private func read(_ selection: Selection, since: Date) -> [ActivityItem]? {

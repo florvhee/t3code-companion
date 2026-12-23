@@ -46,7 +46,7 @@ final class PetView: NSView {
     private var press: (point: NSPoint, shortcut: Bool)?
     private var dragging = false
     var onClick: (() -> Void)?
-    var onOpenRequest: (() -> Void)?
+    var onOptionClick: (() -> Void)?
     var onOptions: (() -> Void)?
     var onDrop: (() -> Void)?
     var canPlay: Bool { enabled && !reduced && !dragging && gesture == nil && timer == nil }
@@ -173,7 +173,7 @@ final class PetView: NSView {
             play(.land)
             onDrop?()
         } else if press.shortcut {
-            onOpenRequest?()
+            onOptionClick?()
         } else {
             let p = convert(press.point, from: nil)
             play(.touch(x: p.x / bounds.width, y: p.y / bounds.height))

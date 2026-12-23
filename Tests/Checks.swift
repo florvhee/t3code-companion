@@ -43,7 +43,7 @@ struct Checks {
             ActivityReport(sources: [local], showTitles: titles, now: now)
         }
         precondition(read().activity == nil)
-        precondition(local.pendingThreadLink() == nil)
+        precondition(local.shortcutDestination() == nil)
         precondition(!fm.fileExists(atPath: url.path))
         var handle: OpaquePointer?
         precondition(sqlite3_open(url.path, &handle) == SQLITE_OK)
@@ -67,6 +67,7 @@ struct Checks {
             CREATE TABLE workflow_steps(run_id, kind, status, thread_id, started_at);
             """)
         precondition(read().activity == Activity())
+        precondition(local.shortcutDestination() == .application)
         execute("""
             INSERT INTO workflow_runs(run_id,status,title,ended_at) VALUES
                 ('a','waiting','Confirm',NULL), ('b','waiting','Timer',NULL),
@@ -76,7 +77,7 @@ struct Checks {
                 ('b','sleep','running',NULL), ('c','ask','running',NULL), ('d','agent','running',9);
             """)
         precondition(read().activity == Activity(working: 1, waiting: 2, decisions: 1, completed: 1))
-        precondition(local.pendingThreadLink() == nil)
+        precondition(local.shortcutDestination() == nil)
         execute("""
             INSERT INTO orchestration_v2_projection_threads VALUES
                 (1,NULL,NULL,'Review'), (2,1,NULL,'Archived'), (3,NULL,1,'Deleted'), (4,NULL,NULL,'Done'),
@@ -107,7 +108,7 @@ struct Checks {
         precondition(!logBefore.isEmpty)
         let bytes = try Data(contentsOf: url)
         let hidden = read(), visible = read(true)
-        precondition(local.pendingThreadLink() == nil)
+        precondition(local.shortcutDestination() == nil)
         precondition(hidden.activity == Activity(working: 2, waiting: 4, questions: 1, decisions: 1, completed: 2, failed: 1))
         precondition(visible.activity == hidden.activity && visible.activity?.inputCount == 2)
         precondition(hidden.rows.allSatisfy { $0.item.title == nil && $0.item.threadLink == nil })
@@ -139,21 +140,23 @@ struct Checks {
         // Two questions on one thread still give one target, even without title columns.
         execute("ALTER TABLE orchestration_v2_projection_threads RENAME COLUMN title TO hidden")
         execute("ALTER TABLE workflow_runs RENAME COLUMN title TO hidden")
-        precondition(local.pendingThreadLink() == link)
+        precondition(local.shortcutDestination() == .thread(link!))
         precondition(local.read(showTitles: false, since: now)!.allSatisfy { $0.title == nil && $0.threadLink == nil })
         try "bad".write(to: folder.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
-        precondition(local.pendingThreadLink() == nil)
+        precondition(local.shortcutDestination() == nil)
+        // A technical wait needs no navigation link, title columns or environment ID.
+        execute("UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved' WHERE thread_id = 1")
+        precondition(local.shortcutDestination() == .application)
         try environment.write(to: folder.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
         execute("ALTER TABLE orchestration_v2_projection_threads RENAME COLUMN hidden TO title")
         execute("ALTER TABLE workflow_runs RENAME COLUMN hidden TO title")
-        execute("UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved' WHERE thread_id = 1")
         precondition(read().activity?.inputCount == 0)
-        precondition(local.pendingThreadLink() == nil)
+        precondition(local.shortcutDestination() == .application)
         execute("INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES (8,NULL,'pending','permission','')")
         precondition(read().activity?.inputCount == 1)
-        precondition(local.pendingThreadLink()?.lastPathComponent == "8")
+        precondition(local.shortcutDestination() == .thread(URL(string: "t3code://threads/\(environment)/8")!))
         execute("UPDATE orchestration_v2_projection_runtime_requests SET status = 'pending' WHERE thread_id = 1")
-        precondition(local.pendingThreadLink() == nil)
+        precondition(local.shortcutDestination() == nil)
         delegation(execute: execute, read: read)
         for titles in [false, true] {
             precondition(LocalStatus.restrictReads(db, showTitles: titles))
@@ -396,7 +399,7 @@ struct Checks {
         panel.contentView = view
         var clicks = 0, shortcuts = 0, options = 0, drops = 0
         view.onClick = { clicks += 1 }
-        view.onOpenRequest = { shortcuts += 1 }
+        view.onOptionClick = { shortcuts += 1 }
         view.onOptions = { options += 1 }
         view.onDrop = { drops += 1 }
         func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = [], x: CGFloat = 40) -> NSEvent {
@@ -415,7 +418,7 @@ struct Checks {
         view.mouseUp(with: event(.leftMouseUp))
         precondition(shortcuts == 1 && clicks == 1 && options == 1 && drops == 1)
         var refused = false
-        T3Code.open(URL(string: "https://example.com")!) { refused = !$0 }
+        T3Destination.thread(URL(string: "https://example.com")!).open { refused = !$0 }
         precondition(refused)
         view.configure(visible:true,reducedMotion:false)
         let working = Sprite(mascot:.moka,mood:.working,count:0)
