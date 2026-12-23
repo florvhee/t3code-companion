@@ -18,10 +18,15 @@ Sur macOS 13 ou plus récent, installe les outils de développement Apple avec `
 ```sh
 git clone https://github.com/florvhee/t3code-companion.git
 cd t3code-companion
-./build.sh && open .build/Pico.app
+./build.sh
 ```
 
-Pour garder l’application, quitte Pico depuis la barre des menus et glisse `.build/Pico.app` dans Applications. Si tu utilisais Galaadh Pet, quitte d’abord l’ancienne version. Le choix de mascotte et sa position sont conservés.
+Quitte d’abord toute copie de Pico ou de Galaadh Pet déjà ouverte, puis choisis un mode de démarrage.
+
+- **Activité réelle** — Lance `open .build/Pico.app` pour suivre ton activité dans T3 Code.
+- **Démo** — Lance `open .build/Pico.app --args --demo` pour essayer la mascotte avec des données fictives, sans lire la base de T3.
+
+Si Pico est déjà ouvert, un clic droit puis « Voir les animations » permet de passer en démo. Pour garder l’application, quitte Pico depuis la barre des menus et glisse `.build/Pico.app` dans Applications. Le choix de mascotte et sa position sont conservés.
 
 ## Choisir une mascotte
 
@@ -69,12 +74,6 @@ Pico suit la dernière exécution de chaque fil non archivé et non supprimé, a
 ## Essayer la démo
 
 Sélectionne « Voir les animations » pour faire défiler les six expressions puis l’étirement, le café, le sandwich, le thé, le bâillement en bonnet et la danse, même en pleine journée. Clique sur Pico pour figer un exemple fictif avec deux réponses attendues. Referme le panneau pour reprendre la démo. « Revenir à T3 » rétablit l’activité réelle.
-
-Pour démarrer directement en démo sans ouvrir la base de T3, utilise cette commande.
-
-```sh
-open -n .build/Pico.app --args --demo
-```
 
 | Ce que fait Pico | Signification |
 | --- | --- |

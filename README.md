@@ -18,12 +18,15 @@ You need macOS 13 or later and the Apple Command Line Tools with Swift 5.7 or la
 ```sh
 git clone https://github.com/florvhee/t3code-companion.git
 cd t3code-companion
-./build.sh && open .build/Pico.app
+./build.sh
 ```
 
-The build uses Apple frameworks and signs the app locally. To keep it, quit Pico from the menu bar and drag `.build/Pico.app` into Applications. When upgrading from Galaadh Pet, quit the old copy first. Your companion and its position carry over.
+The build uses Apple frameworks and signs the app locally. Quit any running copy of Pico or Galaadh Pet first, then choose one way to start.
 
-**Curious without T3 Code?** After building, launch the demo with `open -n .build/Pico.app --args --demo`. It uses sample activity and leaves your T3 database alone. Click the mascot to pause on a sample panel. Close the panel to resume.
+- **Live activity** — Run `open .build/Pico.app` to follow your local T3 Code sessions.
+- **Demo** — Run `open .build/Pico.app --args --demo` to try Pico with sample activity, without reading the T3 database. Click the mascot to pause on a sample panel. Close the panel to resume.
+
+Already running Pico? Right-click it and choose **Voir les animations** to switch to the demo. To install Pico permanently, quit it from the menu bar and drag `.build/Pico.app` into Applications. The companion and position you chose in Galaadh Pet carry over.
 
 ## Your first minute with Pico
 
