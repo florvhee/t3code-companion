@@ -10,6 +10,7 @@ enum Mascot: String, CaseIterable {
 
 struct PetArt {
     let mascot: Mascot
+    var nightcap = false
     private var cat: Bool { mascot == .moka }
     private var ink: NSColor { Self.color(0x382335) }
     private var milk: NSColor { Self.color(0xfff0ce) }
@@ -87,13 +88,17 @@ struct PetArt {
                 oval(84, 91, 14, 13, teal, 3)
             }
             layer(70 + pose.turn, 80 + pose.nod + pose.crouch, angle: pose.tilt) {
-                layer(-70, -80) { head(pose) }
+                layer(-70, -80) {
+                    head(pose)
+                    if nightcap { sleepingHat() }
+                }
             }
+            if pose.cup > 0 { drink(pose) }
+            if pose.sandwich > 0 { sandwich(pose) }
             paws(pose)
             if pose.laptop > 0 { computer(pose) }
         }
         if pose.cheer > 0 || pose.wink > 0 { sparkles(pose) }
-        if pose.cup > 0 { coffee(pose) }
         if !pose.awake || pose.mood != .resting { badge(pose, count: inputCount) }
         let heart = pose.heart, sweep = abs(pose.sweep)
         if heart > 0.02 {
@@ -156,10 +161,13 @@ struct PetArt {
         for right in [false, true] {
             let sign: CGFloat = right ? 1 : -1
             let wave = right ? 0 : pose.raisedPaw
-            let up = wave + pose.cheer
+            let up = wave + pose.cheer + 0.3 * sign * pose.sway
             let strike = max(0, sign * pose.tap)
-            let x = 70 + sign * (15 + 27 * up + 8 * pose.laptop) + pose.wave * wave * 6
-            let y = 112 - 29 * up - 7 * pose.laptop - 9 * strike - pose.crouch * 0.4
+            let grip = 5 * pose.sandwich - 2 * pose.cup
+            let x = 70 + sign * (15 + 27 * up + 8 * pose.laptop + grip) + pose.wave * wave * 6
+            var y = 112 - 29 * up - 7 * pose.laptop - 9 * strike - pose.crouch * 0.4
+            y -= pose.cup * (4 + pose.sip * (16 + sign * 2.3))
+            y -= pose.sandwich * (1 + pose.bite * (14 + sign * 1.7))
             if up > 0 || pose.laptop > 0 {
                 let root = 70 + sign * 20
                 for (width, color) in [(16.0, ink), (10.0, fur)] {
@@ -174,7 +182,7 @@ struct PetArt {
                 }
             }
             layer(x, y, angle: sign * 23 * up + 24 * wave * pose.wave) {
-                let r = 6 + up * 3
+                let r = 6 + up * 3 - pose.cup
                 oval(-r, -r - 1, r * 2, r * 2 + 2, fur, 3)
                 if up > 0.4 {
                     oval(-4, 0, 8, 6, blush)
@@ -184,17 +192,59 @@ struct PetArt {
         }
     }
 
-    private func coffee(_ pose: Pose) {
-        layer(70, 107 - pose.sip * 16, angle: -pose.sip * 10) {
+    private func sleepingHat() {
+        let indigo = Self.color(0x6a64b9)
+        shape(indigo, 3.2, (39,37)) { p in
+            p.c(47,10,89,1,104,28); p.l(114,47)
+            p.c(103,46,99,39,93,36); p.l(92,39)
+        }
+        shape(Self.color(0x9891e0), 0, (51,27)) { p in
+            p.c(60,16,79,11,91,20); p.c(75,17,68,24,66,27)
+        }
+        shape(milk, 3, (40,32)) { p in
+            p.c(53,26,81,24,96,32); p.c(103,34,101,46,94,44)
+            p.c(74,38,61,39,42,45); p.c(34,48,32,35,40,32)
+        }
+        oval(105,40,16,16,milk,3)
+        oval(108,43,6,5,white)
+        oval(79,20,5,5,milk)
+        oval(88,23,3,3,milk)
+    }
+
+    private func sandwich(_ pose: Pose) {
+        layer(70, 106 - 14 * pose.bite, angle: -5 * pose.bite) {
+            NSGraphicsContext.current?.cgContext.scaleBy(x: pose.sandwich, y: pose.sandwich)
+            shape(honey, 2.8, (-21,1)) { p in
+                p.l(21,1); p.l(19,8); p.c(18,14,-18,14,-19,8)
+            }
+            oval(-23,-4,46,11,Self.color(0xe46653),2)
+            shape(Self.color(0xffde55), 2, (-19,-3)) { p in p.l(17,-3); p.l(9,8); p.l(1,2) }
+            shape(Self.color(0x8add75), 2.2, (-20,-6)) { p in
+                p.l(21,-6); p.c(30,2,17,4,12,0); p.c(4,5,1,1,-3,0)
+                p.c(-8,4,-12,1,-15,0); p.c(-22,5,-29,-3,-20,-6)
+            }
+            shape(Self.color(0xffbe5e), 2.8, (-22,-5)) { p in
+                p.c(-20,-20,20,-20,22,-5); p.c(20,-2,-20,-2,-22,-5)
+            }
+            for x: CGFloat in [-11, -3, 5, 12] { oval(x,-11 + abs(x)/5,3,2,milk) }
+        }
+    }
+
+    private func drink(_ pose: Pose) {
+        layer(70, 105 - pose.sip * 16, angle: -pose.sip * 10) {
             NSGraphicsContext.current?.cgContext.scaleBy(x: pose.cup, y: pose.cup)
             oval(6, -7, 14, 14, milk, 3)
             oval(9, -4, 8, 8, ink)
-            shape(white, 3, (-13,-9)) { p in
+            shape(pose.tea ? mint : white, 3, (-13,-9)) { p in
                 p.l(13,-9); p.l(11,5); p.c(9,15,-9,15,-11,5)
             }
-            oval(-13,-12,26,6,rust,2)
-            oval(-3,-4,6,6,mint)
-            for x: CGFloat in [-13, 13] { oval(x-5,-3,10,10,fur,2) }
+            oval(-13,-12,26,6,pose.tea ? honey : rust,2)
+            if pose.tea {
+                shape(nil, 1.6, (3,-9)) { $0.l(3,0) }
+                shape(milk, 1.6, (3,-2)) { p in p.l(7,1); p.l(7,6); p.l(-1,6); p.l(-1,1) }
+            } else {
+                oval(-3,-4,6,6,mint)
+            }
             for x: CGFloat in [-6,4] {
                 let steam = NSBezierPath()
                 steam.move(to: NSPoint(x:x,y:-16))

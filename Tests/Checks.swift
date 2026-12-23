@@ -8,9 +8,10 @@ struct Checks {
         try storage()
         sourcesAndPrivacy()
         motion()
+        moments()
         gesturesAndPosition()
         rendering()
-        print("OK · Reactions, local activity, subagents, privacy, multiple sources, placement, wait times, new results, gestures and both mascots")
+        print("OK · Reactions, local activity, subagents, privacy, shortcut, multiple sources, placement, wait times, new results, daily gestures and both mascots")
     }
 
     static func reactions() {
@@ -42,6 +43,7 @@ struct Checks {
             ActivityReport(sources: [local], showTitles: titles, now: now)
         }
         precondition(read().activity == nil)
+        precondition(local.pendingThreadLink() == nil)
         precondition(!fm.fileExists(atPath: url.path))
         var handle: OpaquePointer?
         precondition(sqlite3_open(url.path, &handle) == SQLITE_OK)
@@ -74,6 +76,7 @@ struct Checks {
                 ('b','sleep','running',NULL), ('c','ask','running',NULL), ('d','agent','running',9);
             """)
         precondition(read().activity == Activity(working: 1, waiting: 2, decisions: 1, completed: 1))
+        precondition(local.pendingThreadLink() == nil)
         execute("""
             INSERT INTO orchestration_v2_projection_threads VALUES
                 (1,NULL,NULL,'Review'), (2,1,NULL,'Archived'), (3,NULL,1,'Deleted'), (4,NULL,NULL,'Done'),
@@ -104,6 +107,7 @@ struct Checks {
         precondition(!logBefore.isEmpty)
         let bytes = try Data(contentsOf: url)
         let hidden = read(), visible = read(true)
+        precondition(local.pendingThreadLink() == nil)
         precondition(hidden.activity == Activity(working: 2, waiting: 4, questions: 1, decisions: 1, completed: 2, failed: 1))
         precondition(visible.activity == hidden.activity && visible.activity?.inputCount == 2)
         precondition(hidden.rows.allSatisfy { $0.item.title == nil && $0.item.threadLink == nil })
@@ -131,13 +135,25 @@ struct Checks {
         let after = try Data(contentsOf: url)
         let logAfter = try Data(contentsOf: wal)
         precondition(bytes == after && logBefore == logAfter)
-        execute("""
-            UPDATE workflow_runs SET status = 'completed' WHERE run_id = 'a';
-            UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved' WHERE thread_id = 1;
-            """)
+        execute("UPDATE workflow_runs SET status = 'completed' WHERE run_id = 'a'")
+        // Two questions on one thread still give one target, even without title columns.
+        execute("ALTER TABLE orchestration_v2_projection_threads RENAME COLUMN title TO hidden")
+        execute("ALTER TABLE workflow_runs RENAME COLUMN title TO hidden")
+        precondition(local.pendingThreadLink() == link)
+        precondition(local.read(showTitles: false, since: now)!.allSatisfy { $0.title == nil && $0.threadLink == nil })
+        try "bad".write(to: folder.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
+        precondition(local.pendingThreadLink() == nil)
+        try environment.write(to: folder.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
+        execute("ALTER TABLE orchestration_v2_projection_threads RENAME COLUMN hidden TO title")
+        execute("ALTER TABLE workflow_runs RENAME COLUMN hidden TO title")
+        execute("UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved' WHERE thread_id = 1")
         precondition(read().activity?.inputCount == 0)
+        precondition(local.pendingThreadLink() == nil)
         execute("INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES (8,NULL,'pending','permission','')")
         precondition(read().activity?.inputCount == 1)
+        precondition(local.pendingThreadLink()?.lastPathComponent == "8")
+        execute("UPDATE orchestration_v2_projection_runtime_requests SET status = 'pending' WHERE thread_id = 1")
+        precondition(local.pendingThreadLink() == nil)
         delegation(execute: execute, read: read)
         for titles in [false, true] {
             precondition(LocalStatus.restrictReads(db, showTitles: titles))
@@ -263,19 +279,63 @@ struct Checks {
         precondition(fox.sample(at: 113).raisedPaw == 1)
     }
 
+    static func moments() {
+        var clock = LifeMoments()
+        func sample(_ seconds: Double, _ mood: Mood, _ hour: Int, available: Bool = true,
+                    roll: Int = 30, busy: Bool = false) -> Gesture? {
+            clock.due(after: seconds, mood: mood, working: busy || mood == .working,
+                      available: available, hour: hour, roll: roll)
+        }
+        precondition(sample(60, .resting, 8) == nil)
+        precondition(sample(91, .resting, 8, available: false) == nil)
+        precondition(sample(91, .waiting, 8) == nil)
+        precondition(sample(91, .working, 8) == .coffee)
+        precondition(sample(92, .working, 12) == nil)
+        for (i, pair) in [(5, Gesture.yawn), (6,.coffee), (11,.coffee), (12,.sandwich),
+                          (13,.stretch), (14,.tea), (17,.tea), (18,.yawn), (21,.yawn),
+                          (22,.yawn), (0,.yawn)].enumerated() {
+            precondition(sample(Double(i+1) * 500, .resting, pair.0) == pair.1)
+        }
+        precondition(sample(6000, .resting, 9, roll: 0) == .tail)
+        precondition(sample(6500, .working, 9, roll: 90) == .stretch)
+        precondition(sample(7000, .resting, 21, roll: 80) == .stretch)
+        precondition(sample(7500, .resting, 22, roll: 80) == .yawn)
+        precondition(sample(8000, .resting, 13) == .sandwich)
+        for hour in 0..<24 {
+            precondition(LifeMoments.nightcap(hour: hour, mood: .resting) == (hour >= 22 || hour < 6))
+            precondition(!LifeMoments.nightcap(hour: hour, mood: .working))
+        }
+        clock = LifeMoments()
+        precondition(sample(0, .working, 10) == nil)
+        precondition(sample(1499, .happy, 10) == nil)
+        precondition(sample(1500, .working, 10, available: false) == nil)
+        precondition(sample(3000, .happy, 10, busy: true) == nil)
+        precondition(sample(3003, .happy, 10, available: false) == nil)
+        precondition(sample(3006, .happy, 10) == .dance)
+        precondition(sample(3007, .happy, 10) == nil)
+        precondition(sample(3010, .resting, 11) == nil)
+        precondition(sample(3020, .working, 11) == nil)
+        precondition(sample(4600, .offline, 11) == nil)
+        precondition(sample(4603, .happy, 11) == nil)
+        precondition(sample(5000, .working, 11, available: false) == nil)
+        precondition(sample(6500, .happy, 11, available: false) == nil)
+        precondition(sample(6503, .waiting, 11) == nil)
+        precondition(sample(6505, .happy, 11) == nil)
+
+        for (part, amount) in [(0.21, 0.0), (0.295, 0.5), (0.38, 1.0), (0.59, 1.0), (0.73, 0.0)] {
+            var pose = Pose(.working, at: 0)
+            let base = pose.nod
+            Gesture.coffee.apply(to: &pose, elapsed: part * Gesture.coffee.duration)
+            precondition(abs(pose.sip - amount) < 0.0001)
+            precondition(abs(pose.nod - base - 3 * amount) < 0.0001)
+        }
+    }
+
     static func gesturesAndPosition() {
         precondition(Gesture.touch(x: 0.18, y: 0.2) == .ear(right: false))
         precondition(Gesture.touch(x: 0.61, y: 0.2) == .ear(right: true))
         precondition(Gesture.touch(x: 0.43, y: 0.52) == .nose)
         precondition(Gesture.touch(x: 0.88, y: 0.75) == .tail)
-        var moments = LifeMoments()
-        precondition(moments.due(after: 60, mood: .resting, available: true) == nil)
-        precondition(moments.due(after: 91, mood: .resting, available: false) == nil)
-        precondition(moments.due(after: 91, mood: .waiting, available: true) == nil)
-        precondition(moments.due(after: 91, mood: .working, available: true) == .coffee)
-        precondition(moments.due(after: 92, mood: .working, available: true) == nil)
-        precondition(moments.due(after: 500, mood: .resting, available: true) == .stretch)
-        precondition(moments.due(after: 900, mood: .resting, available: true) == .yawn)
         let screen = NSRect(x: 0, y: 25, width: 900, height: 600)
         let other = NSRect(x: -900, y: 25, width: 900, height: 600)
         let pet = NSRect(x: -300, y: 70, width: 120, height: 108)
@@ -304,7 +364,12 @@ struct Checks {
             }
             precondition(Set([1, 2, 12, 100].map(badge)).count == 4)
             precondition(badge(100) == badge(101))
-            let actions: [Gesture] = [.ear(right:false), .ear(right:true), .nose, .tail, .lift, .land, .stretch, .yawn, .coffee]
+            let sleeping = Pose(.resting, at: 1)
+            let withHat = Sprite(mascot: mascot, mood: .resting, count: 0, nightcap: true)
+            let withoutHat = Sprite(mascot: mascot, mood: .resting, count: 0)
+            precondition(pixels(withHat.image(sleeping)) != pixels(withoutHat.image(sleeping)))
+            let actions: [Gesture] = [.ear(right:false), .ear(right:true), .nose, .tail, .lift, .land,
+                                      .stretch, .yawn, .coffee, .tea, .sandwich, .dance]
             for action in actions {
                 let sprite = Sprite(mascot: mascot, mood: .resting, count: 0)
                 let samples = (0...10).map { i in
@@ -319,6 +384,29 @@ struct Checks {
         let view = PetView(frame: NSRect(x:0,y:0,width:120,height:108))
         let panel = NSPanel(contentRect:view.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.contentView = view
+        var clicks = 0, shortcuts = 0, options = 0, drops = 0
+        view.onClick = { clicks += 1 }
+        view.onOpenRequest = { shortcuts += 1 }
+        view.onOptions = { options += 1 }
+        view.onDrop = { drops += 1 }
+        func event(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = [], x: CGFloat = 40) -> NSEvent {
+            NSEvent.mouseEvent(with:type, location:NSPoint(x:x,y:45), modifierFlags:flags, timestamp:0,
+                               windowNumber:panel.windowNumber, context:nil, eventNumber:1, clickCount:1, pressure:1)!
+        }
+        view.mouseDown(with: event(.leftMouseDown, .option))
+        view.mouseUp(with: event(.leftMouseUp))
+        precondition(shortcuts == 1 && clicks == 0)
+        view.mouseDown(with: event(.leftMouseDown, .option))
+        view.mouseDragged(with: event(.leftMouseDragged, .option, x: 52))
+        view.mouseUp(with: event(.leftMouseUp, .option))
+        view.mouseDown(with: event(.leftMouseDown, [.control, .option]))
+        view.mouseUp(with: event(.leftMouseUp))
+        view.mouseDown(with: event(.leftMouseDown))
+        view.mouseUp(with: event(.leftMouseUp))
+        precondition(shortcuts == 1 && clicks == 1 && options == 1 && drops == 1)
+        var refused = false
+        T3Code.open(URL(string: "https://example.com")!) { refused = !$0 }
+        precondition(refused)
         view.configure(visible:true,reducedMotion:false)
         let working = Sprite(mascot:.moka,mood:.working,count:0)
         view.display(working,at:ProcessInfo.processInfo.systemUptime)

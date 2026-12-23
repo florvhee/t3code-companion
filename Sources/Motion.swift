@@ -13,6 +13,8 @@ struct Pose {
     var badge: CGFloat = 0
     var wink: CGFloat = 0, pink: CGFloat = 0, heart: CGFloat = 0, sweep: CGFloat = 0
     var cup: CGFloat = 0, sip: CGFloat = 0, yawn: CGFloat = 0
+    var sandwich: CGFloat = 0, bite: CGFloat = 0, sway: CGFloat = 0
+    var tea = false
     var awake = false
 
     init(_ mood: Mood, at seconds: TimeInterval) {

@@ -18,11 +18,19 @@ Fais un clic droit sur la mascotte (ou Ctrl + clic) et sélectionne directement 
 
 - Clique sur une oreille, le museau ou la queue pour obtenir trois réactions différentes. Le clic ouvre toujours l’activité. Les demandes gardent leur bulle.
 - Glisse la mascotte pour la soulever. Elle rebondit quand tu la poses. Le menu « Replacer en bas à droite » réinitialise la position.
-- Quand la mascotte se repose, elle peut bâiller ou s’étirer. Au travail, elle prend parfois une gorgée de café. Le premier geste peut arriver après 90 secondes, puis toutes les trois à six minutes. Les demandes et le panneau ouvert ont priorité.
+
+## Les petits moments de la journée
+
+Pico et Moka suivent l’heure locale du Mac. Après 90 secondes, puis toutes les trois à six minutes, la mascotte peut s’étirer, faire un clin d’œil ou jouer un geste lié à l’heure. Les demandes, les panneaux ouverts et les interactions ont priorité.
+
+- De 6 h à midi, elle prend parfois un café. De midi à 14 h, elle peut croquer deux fois dans un sandwich, une fois par pause de midi tant que l’app reste ouverte. De 14 h à 18 h, elle prend le thé.
+- À partir de 18 h, elle bâille plus souvent. De 22 h à 6 h, elle porte un bonnet de nuit au repos.
+- Après au moins 25 minutes de travail continu observé, sous-agents compris, une fin réussie peut déclencher une danse après les deux bonds habituels. Elle attend que le dernier travail soit terminé.
 
 ## Lire l’activité
 
 - **La bulle** compte les fils et les workflows qui demandent une intervention. Deux questions dans le même fil donnent un seul point au compteur. Au-delà de 99, la bulle affiche « 99+ ». La barre des menus garde le nombre exact, même si Pico est masqué.
+- **⌥ Option + clic** ouvre directement dans T3 Code le seul fil qui attend ta réponse. Pico revérifie les demandes au clic, sans lire les titres. S’il y a plusieurs demandes distinctes, une question de workflow, aucun fil à ouvrir ou si T3 est indisponible, le panneau d’activité s’affiche. Choisis « Afficher les titres » pour sélectionner un fil. En démo, le raccourci reste dans la démo.
 - **Un clic sur Pico** ouvre les compteurs. « Afficher les titres » montre les fils et les workflows classés par état, avec la machine et l’heure. Les éléments les plus récents arrivent en premier dans chaque groupe. La flèche à droite d’un fil local ouvre celui-ci dans T3 Code. Les workflows se consultent dans Workflows. « Masquer les titres » revient aux compteurs. La fermeture du panneau remasque les titres.
 - **À toi** donne l’âge de la plus ancienne demande ouverte. Le détail donne la durée par fil ou workflow depuis la première demande encore ouverte. Une attente technique garde son propre groupe.
 - **Nouveau** signale un résultat terminé ou en échec depuis la dernière consultation du panneau, dans la fenêtre des 24 dernières heures. Le dernier sous-agent peut finir après son fil. Sa fin compte aussi. À la fermeture du panneau, même avec les titres masqués, la dernière lecture réussie sert de repère. La démo ne le modifie pas.
@@ -41,7 +49,7 @@ Pico suit la dernière exécution de chaque fil non archivé et non supprimé, a
 
 ## Essayer la démo
 
-Sélectionne « Voir les animations » pour faire défiler les six expressions puis le bâillement, l’étirement et le café toutes les trois secondes. Clique sur Pico pour figer un exemple fictif avec deux réponses attendues. Referme le panneau pour reprendre la démo. « Revenir à T3 » rétablit l’activité réelle.
+Sélectionne « Voir les animations » pour faire défiler les six expressions puis l’étirement, le café, le sandwich, le thé, le bâillement en bonnet et la danse, même en pleine journée. Clique sur Pico pour figer un exemple fictif avec deux réponses attendues. Referme le panneau pour reprendre la démo. « Revenir à T3 » rétablit l’activité réelle.
 
 Pour démarrer directement en démo sans ouvrir la base de T3, utilise cette commande.
 

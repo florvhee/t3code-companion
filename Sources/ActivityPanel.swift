@@ -71,6 +71,21 @@ private extension ActivityState {
     }
 }
 
+enum T3Code {
+    static func open(_ link: URL, completion: @escaping (Bool) -> Void) {
+        let workspace = NSWorkspace.shared
+        guard link.scheme == "t3code", link.host == "threads",
+              let app = workspace.urlForApplication(toOpen: link),
+              Bundle(url: app)?.bundleIdentifier == "com.t3tools.t3code" else {
+            completion(false)
+            return
+        }
+        workspace.open([link], withApplicationAt: app, configuration: .init()) { _, error in
+            DispatchQueue.main.async { completion(error == nil) }
+        }
+    }
+}
+
 struct ActivityPanel: View {
     @ObservedObject var model: ActivityModel
     let toggleTitles: () -> Void
@@ -78,19 +93,10 @@ struct ActivityPanel: View {
     @State private var openError = false
 
     private func openThread(_ link: URL) {
-        let workspace = NSWorkspace.shared
-        guard link.scheme == "t3code", link.host == "threads",
-              let app = workspace.urlForApplication(toOpen: link),
-              Bundle(url: app)?.bundleIdentifier == "com.t3tools.t3code" else {
-            openError = true
-            return
-        }
         let revision = model.revision
-        workspace.open([link], withApplicationAt: app, configuration: .init()) { _, error in
-            DispatchQueue.main.async {
-                guard revision == model.revision else { return }
-                if error != nil { openError = true } else { close() }
-            }
+        T3Code.open(link) { opened in
+            guard revision == model.revision else { return }
+            if opened { close() } else { openError = true }
         }
     }
 
