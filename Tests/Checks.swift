@@ -301,6 +301,12 @@ struct Checks {
         precondition(sample(7000, .resting, 21, roll: 80) == .stretch)
         precondition(sample(7500, .resting, 22, roll: 80) == .yawn)
         precondition(sample(8000, .resting, 13) == .sandwich)
+        clock.enterDemo()
+        precondition(sample(8010, .resting, 13) == nil)
+        precondition(sample(8400, .resting, 13) == .stretch)
+        precondition(sample(8420, .working, 13) == nil)
+        clock.enterDemo()
+        precondition(sample(10000, .happy, 14) == nil)
         for hour in 0..<24 {
             precondition(LifeMoments.nightcap(hour: hour, mood: .resting) == (hour >= 22 || hour < 6))
             precondition(!LifeMoments.nightcap(hour: hour, mood: .working))
@@ -321,6 +327,10 @@ struct Checks {
         precondition(sample(6500, .happy, 11, available: false) == nil)
         precondition(sample(6503, .waiting, 11) == nil)
         precondition(sample(6505, .happy, 11) == nil)
+        precondition(sample(7000, .working, 11, available: false) == nil)
+        precondition(sample(8600, .happy, 11, available: false) == nil)
+        clock.enterDemo()
+        precondition(sample(8604, .happy, 11) == nil)
 
         for (part, amount) in [(0.21, 0.0), (0.295, 0.5), (0.38, 1.0), (0.59, 1.0), (0.73, 0.0)] {
             var pose = Pose(.working, at: 0)

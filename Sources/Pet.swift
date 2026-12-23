@@ -280,7 +280,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         demo.toggle()
         index = 0
         reactions = Reactions()
-        moments = LifeMoments()
+        if demo { moments.enterDemo() }
         if demo && !panel.isVisible { toggleVisibility() }
         refresh()
     }

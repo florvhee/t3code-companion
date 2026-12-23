@@ -129,6 +129,12 @@ struct LifeMoments {
         mood == .resting && (hour >= 22 || hour < 6)
     }
 
+    // Demo time is unobserved work. Keep the existing cooldown and lunch history.
+    mutating func enterDemo() {
+        workingSince = nil
+        dancePending = false
+    }
+
     // Measure work and cooldowns with uptime. Only the choice of gesture uses local time.
     mutating func due(after seconds: TimeInterval, mood: Mood, working: Bool, available: Bool,
                       hour: Int, roll: @autoclosure () -> Int = Int.random(in: 0..<100)) -> Gesture? {
