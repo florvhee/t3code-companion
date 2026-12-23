@@ -11,10 +11,6 @@ import {activity, options, portrait} from './panel.js';
 
 const clamp = (v, min, max) => Math.round(Math.max(min, Math.min(v, max)));
 
-function wantsOptions(event) {
-    return event.get_button() === 3 || event.get_state() & Clutter.ModifierType.CONTROL_MASK;
-}
-
 class Companion {
     constructor(extension) {
         this.path = extension.path;
@@ -97,7 +93,7 @@ class Companion {
 
     down(event) {
         const mods = event.get_state();
-        if (wantsOptions(event)) {
+        if (event.get_button() === 3 || mods & Clutter.ModifierType.CONTROL_MASK) {
             this.toggle('options');
         } else if (event.get_button() === 1) {
             const [x, y] = event.get_coords();
@@ -112,7 +108,11 @@ class Companion {
             return Clutter.EVENT_PROPAGATE;
         const [x, y] = event.get_coords();
         if (!p.dragging && Math.hypot(x - p.x, y - p.y) >= 3 * this.theme.scale_factor) {
-            this.close();
+            // Mutter keeps the press on the modal actor until release.
+            if (this.panel)
+                this.panel.opacity = 0;
+            else
+                this.close();
             p.dragging = true;
             this.player.play('lift');
         }
@@ -127,11 +127,15 @@ class Companion {
             return Clutter.EVENT_PROPAGATE;
         this.press = null;
         if (p.dragging) {
+            if (this.panel)
+                this.close();
             this.place([this.pet.x, this.pet.y]);
             this.prefs.set_value('position', new GLib.Variant('ai', [this.pet.x, this.pet.y]));
             this.player.play('land');
             this.display();
         } else if (p.alt) {
+            if (this.panel)
+                this.close();
             this.shortcut();
         } else {
             this.player.play('touch', {x: p.dx / this.pet.width, y: p.dy / this.pet.height});
@@ -241,27 +245,29 @@ class Companion {
     panelEvent(event) {
         const type = event.type();
         if (type === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
+            if (this.press?.dragging) {
+                this.place();
+                this.player.play('land');
+            }
+            this.press = null;
             this.close();
             return Clutter.EVENT_STOP;
         }
+        if (this.press && type === Clutter.EventType.MOTION)
+            return this.move(event);
+        if (this.press && type === Clutter.EventType.BUTTON_RELEASE)
+            return this.up(event);
         if (type !== Clutter.EventType.BUTTON_PRESS && type !== Clutter.EventType.TOUCH_BEGIN)
             return Clutter.EVENT_PROPAGATE;
         const actor = global.stage.get_event_actor(event);
         if (actor && this.panel.contains(actor))
             return Clutter.EVENT_PROPAGATE;
-        if (actor && this.indicator.contains(actor)) {
+        if (actor === this.pet && type === Clutter.EventType.BUTTON_PRESS)
+            return this.down(event);
+        if (actor && this.indicator.contains(actor))
             this.toggle('options', true);
-        } else if (actor === this.pet && type === Clutter.EventType.BUTTON_PRESS) {
-            if (wantsOptions(event))
-                this.toggle('options');
-            else if (event.get_state() & Clutter.ModifierType.MOD1_MASK) {
-                this.close();
-                this.shortcut();
-            } else
-                this.toggle('activity');
-        } else {
+        else
             this.close();
-        }
         return Clutter.EVENT_STOP;
     }
 

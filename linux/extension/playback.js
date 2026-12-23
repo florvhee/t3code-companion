@@ -82,7 +82,13 @@ export class Playback {
                 this.tick();
             } catch (error) {
                 console.error(error);
-                this.settings = null;
+                if (slot === 'overlay') {
+                    // A missed gesture must not invalidate the loop used by the next poll.
+                    this.overlay = null;
+                    this.tick();
+                } else {
+                    this.stop();
+                }
             }
         });
     }
