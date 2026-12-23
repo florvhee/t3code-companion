@@ -69,14 +69,41 @@ export function options(app) {
     return panel;
 }
 
-export function activity(app, snapshot) {
+export function activity(app, snapshot, previous) {
+    // Keep buttons and the scroll view alive when only the elapsed times change.
+    const lines = row => row.detail ? row.detail.split('\n') : [];
+    const shape = snapshot?.groups?.map(group => [group.label, group.count, lines(group).length,
+        group.items.map(item => [item.title, item.link, lines(item).length])]);
+    const key = JSON.stringify([app.titles, app.openError, shape, snapshot?.mood === 'offline']);
+    if (previous?.key === key) {
+        for (const refresh of previous.updates)
+            refresh(snapshot.groups);
+        return previous;
+    }
     const panel = column('pico-panel');
+    const view = {widget: panel, key, updates: []};
+    function addDetails(parent, getRow) {
+        const values = lines(getRow(snapshot.groups));
+        if (!values.length)
+            return;
+        const labels = values.map(line => {
+            const widget = label(line, 'pico-detail');
+            parent.add_child(widget);
+            return widget;
+        });
+        view.updates.push(groups => {
+            lines(getRow(groups)).forEach((line, i) => {
+                if (labels[i].text !== line)
+                    labels[i].text = line;
+            });
+        });
+    }
     const bar = heading(panel, 'Activité', () => app.close());
     const privacy = app.titles ? 'Masquer les titres' : 'Afficher les titres';
     bar.insert_child_at_index(button(privacy, label(privacy), () => app.toggleTitles(), 'pico-small'), 1);
     if (!snapshot || snapshot.mood === 'offline') {
         panel.add_child(label(snapshot ? 'T3 indisponible · nouvel essai automatique' : 'Lecture de l’activité…', 'pico-detail'));
-        return panel;
+        return view;
     }
     const list = column('pico-groups');
     for (const [index, group] of snapshot.groups.entries()) {
@@ -89,20 +116,18 @@ export function activity(app, snapshot) {
         const info = column();
         info.x_expand = true;
         info.add_child(label(group.label, 'pico-state'));
-        if (group.detail)
-            info.add_child(label(group.detail, 'pico-detail'));
+        addDetails(info, groups => groups[index]);
         line.add_child(info);
         const count = label(String(group.count), 'pico-number');
         count.style = 'color:' + colors[index];
         line.add_child(count);
         list.add_child(line);
-        for (const item of group.items) {
+        for (const [i, item] of group.items.entries()) {
             const entry = row('pico-row pico-entry');
             const desc = column();
             desc.x_expand = true;
             desc.add_child(label(item.title, 'pico-title'));
-            for (const line of item.detail.split('\n'))
-                desc.add_child(label(line, 'pico-detail'));
+            addDetails(desc, groups => groups[index].items[i]);
             entry.add_child(desc);
             if (item.link) {
                 entry.add_child(button('Ouvrir ce fil dans T3 Code', icon('go-next'),
@@ -117,9 +142,20 @@ export function activity(app, snapshot) {
     scroll.set_policy(St.PolicyType.NEVER, St.PolicyType.AUTOMATIC);
     scroll.set_child(list);
     panel.add_child(scroll);
+    view.scroll = scroll;
+    const offset = previous?.scroll?.vadjustment.value;
+    if (offset > 0) {
+        const adjustment = scroll.vadjustment;
+        const id = adjustment.connect('changed', () => {
+            if (adjustment.upper > 0) {
+                adjustment.disconnect(id);
+                adjustment.value = offset;
+            }
+        });
+    }
     if (app.openError)
         panel.add_child(label('Impossible d’ouvrir T3 Code.', 'pico-error'));
     const source = app.demo ? 'Démo' : 'Linux';
     panel.add_child(label(source + (app.titles ? '  ·  Titres masqués à la fermeture' : '  ·  Titres masqués'), 'pico-footer'));
-    return panel;
+    return view;
 }

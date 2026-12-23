@@ -11,6 +11,10 @@ import {activity, options, portrait} from './panel.js';
 
 const clamp = (v, min, max) => Math.round(Math.max(min, Math.min(v, max)));
 
+function wantsOptions(event) {
+    return event.get_button() === 3 || event.get_state() & Clutter.ModifierType.CONTROL_MASK;
+}
+
 class Companion {
     constructor(extension) {
         this.path = extension.path;
@@ -24,13 +28,15 @@ class Companion {
         this.titles = this.demo = false;
         this.revision = 0;
         this.reader = new Monitor(this.helper, snapshot => this.apply(snapshot));
-        this.pet = new St.Widget({width: 120, height: 108, reactive: true, visible: !this.hidden});
+        this.theme = St.ThemeContext.get_for_stage(global.stage);
+        this.pet = new St.Widget({reactive: true, visible: false});
         this.player = new Playback(this.pet, this.helper);
         this.pet.connect('destroy', () => this.player.stop());
         this.pet.connect('button-press-event', (_, event) => this.down(event));
         this.pet.connect('motion-event', (_, event) => this.move(event));
         this.pet.connect('button-release-event', (_, event) => this.up(event));
-        Main.layoutManager.addChrome(this.pet, {affectsStruts: false, trackFullscreen: true});
+        this.place();
+        this.syncVisibility();
 
         this.indicator = new PanelMenu.Button(0.5, 'Pico', true);
         this.bar = new St.BoxLayout({style_class: 'pico-indicator'});
@@ -41,12 +47,16 @@ class Companion {
         });
         Main.panel.addToStatusArea(this.uuid, this.indicator);
         this.updatePortrait();
-        this.place();
-        this.monitors = Main.layoutManager.connect('monitors-changed', () => {
+        const layoutChanged = () => {
+            if (this.press?.dragging)
+                this.player.stop();
+            this.press = null;
             this.close();
             this.place();
             this.display();
-        });
+        };
+        this.monitors = Main.layoutManager.connect('monitors-changed', layoutChanged);
+        this.scaleChanged = this.theme.connect('notify::scale-factor', layoutChanged);
         this.motion = this.desktop.connect('changed::enable-animations', () => this.display());
         this.restartPolling();
     }
@@ -69,22 +79,25 @@ class Companion {
     }
 
     place(point = this.prefs.get_value('position').deep_unpack()) {
+        const scale = this.theme.scale_factor;
+        const width = 120 * scale, height = 108 * scale;
+        this.pet.set_size(width, height);
         const layout = Main.layoutManager;
         if (!layout.primaryMonitor)
             return;
         const [x, y] = point;
-        const monitor = layout.monitors.find(m => x + 60 >= m.x && x + 60 < m.x + m.width &&
-            y + 54 >= m.y && y + 54 < m.y + m.height);
+        const monitor = layout.monitors.find(m => x + width / 2 >= m.x && x + width / 2 < m.x + m.width &&
+            y + height / 2 >= m.y && y + height / 2 < m.y + m.height);
         const area = layout.getWorkAreaForMonitor((monitor ?? layout.primaryMonitor).index);
-        const right = area.x + area.width - 120;
-        const bottom = area.y + area.height - 108;
-        this.pet.set_position(monitor ? clamp(x, area.x, right) : right - 18,
-            monitor ? clamp(y, area.y, bottom) : bottom - 16);
+        const right = area.x + area.width - width;
+        const bottom = area.y + area.height - height;
+        this.pet.set_position(clamp(monitor ? x : right - 18 * scale, area.x, right),
+            clamp(monitor ? y : bottom - 16 * scale, area.y, bottom));
     }
 
     down(event) {
         const mods = event.get_state();
-        if (event.get_button() === 3 || mods & Clutter.ModifierType.CONTROL_MASK) {
+        if (wantsOptions(event)) {
             this.toggle('options');
         } else if (event.get_button() === 1) {
             const [x, y] = event.get_coords();
@@ -98,7 +111,7 @@ class Companion {
         if (!p)
             return Clutter.EVENT_PROPAGATE;
         const [x, y] = event.get_coords();
-        if (!p.dragging && Math.hypot(x - p.x, y - p.y) >= 3) {
+        if (!p.dragging && Math.hypot(x - p.x, y - p.y) >= 3 * this.theme.scale_factor) {
             this.close();
             p.dragging = true;
             this.player.play('lift');
@@ -121,7 +134,7 @@ class Companion {
         } else if (p.alt) {
             this.shortcut();
         } else {
-            this.player.play('touch', {x: p.dx / 120, y: p.dy / 108});
+            this.player.play('touch', {x: p.dx / this.pet.width, y: p.dy / this.pet.height});
             this.toggle('activity');
         }
         return Clutter.EVENT_STOP;
@@ -203,7 +216,7 @@ class Companion {
             (this.demo ? 'Démo' : this.mascot) + ' · ' + label;
         if (!this.hidden && !this.press?.dragging)
             this.player.display(this.snapshot, this.mascot, !this.desktop.get_boolean('enable-animations'),
-                Math.min(2, St.ThemeContext.get_for_stage(global.stage).scale_factor));
+                Math.min(2, this.theme.scale_factor));
     }
 
     toggle(page, tray = false) {
@@ -220,32 +233,53 @@ class Companion {
         this.rebuild();
         if (page === 'activity')
             this.refresh();
-        this.capture = global.stage.connect('captured-event', (_, event) => {
-            if (event.type() === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
-                this.close();
-                return Clutter.EVENT_STOP;
-            }
-            if (event.type() === Clutter.EventType.BUTTON_PRESS) {
-                const actor = global.stage.get_event_actor(event);
-                if (actor && !this.panel.contains(actor) && !this.pet.contains(actor) && !this.indicator.contains(actor))
-                    this.close();
-            }
+        // A stage listener alone misses events delivered directly to a Wayland client.
+        this.grab = Main.pushModal(this.panel);
+        this.panel.connect('captured-event', (_, event) => this.panelEvent(event));
+    }
+
+    panelEvent(event) {
+        const type = event.type();
+        if (type === Clutter.EventType.KEY_PRESS && event.get_key_symbol() === Clutter.KEY_Escape) {
+            this.close();
+            return Clutter.EVENT_STOP;
+        }
+        if (type !== Clutter.EventType.BUTTON_PRESS && type !== Clutter.EventType.TOUCH_BEGIN)
             return Clutter.EVENT_PROPAGATE;
-        });
+        const actor = global.stage.get_event_actor(event);
+        if (actor && this.panel.contains(actor))
+            return Clutter.EVENT_PROPAGATE;
+        if (actor && this.indicator.contains(actor)) {
+            this.toggle('options', true);
+        } else if (actor === this.pet && type === Clutter.EventType.BUTTON_PRESS) {
+            if (wantsOptions(event))
+                this.toggle('options');
+            else if (event.get_state() & Clutter.ModifierType.MOD1_MASK) {
+                this.close();
+                this.shortcut();
+            } else
+                this.toggle('activity');
+        } else {
+            this.close();
+        }
+        return Clutter.EVENT_STOP;
     }
 
     rebuild() {
-        const key = JSON.stringify([this.page, this.titles, this.snapshot?.groups, this.snapshot?.mood, this.openError]);
-        if (this.panel && key === this.panelKey)
-            return;
-        this.panelKey = key;
         // Keep one chrome actor in the stage while an asynchronous read replaces the rows.
         if (!this.panel) {
             this.panel = new St.Bin({reactive: true});
             Main.layoutManager.addTopChrome(this.panel);
         }
         const previous = this.panel.child;
-        this.panel.child = this.page === 'options' ? options(this) : activity(this, this.snapshot);
+        if (this.page === 'options')
+            this.panel.child = options(this);
+        else {
+            this.activity = activity(this, this.snapshot, this.activity);
+            if (previous === this.activity.widget)
+                return;
+            this.panel.child = this.activity.widget;
+        }
         previous?.destroy();
         const anchor = this.tray ? this.indicator : this.pet;
         const [x, y] = anchor.get_transformed_position();
@@ -254,25 +288,26 @@ class Companion {
         const [, width] = this.panel.get_preferred_width(-1);
         const [, height] = this.panel.get_preferred_height(width);
         let left = x + (anchor.width - width) / 2;
-        let top = y - height - 8;
+        const gap = 8 * this.theme.scale_factor;
+        let top = y - height - gap;
         if (this.tray || top < area.y)
-            top = y + anchor.height + 8;
+            top = y + anchor.height + gap;
         if (!this.tray && top + height > area.y + area.height)
-            left = x - width > area.x ? x - width - 8 : x + anchor.width + 8;
-        this.panel.set_position(clamp(left, area.x + 10, area.x + area.width - width - 10),
-            clamp(top, area.y + 8, area.y + area.height - height - 8));
+            left = x - width > area.x ? x - width - gap : x + anchor.width + gap;
+        this.panel.set_position(clamp(left, area.x + gap, area.x + area.width - width - gap),
+            clamp(top, area.y + gap, area.y + area.height - height - gap));
     }
 
     close() {
         this.revision++;
-        if (this.capture)
-            global.stage.disconnect(this.capture);
-        this.capture = 0;
+        if (this.grab)
+            Main.popModal(this.grab);
+        this.grab = null;
         if (this.panel) {
             Main.layoutManager.removeChrome(this.panel);
             this.panel.destroy();
         }
-        this.panel = this.panelKey = null;
+        this.panel = this.activity = null;
         if (this.visited > this.seen && !this.demo) {
             this.seen = this.visited;
             this.prefs.set_double('last-visit', this.seen);
@@ -308,8 +343,20 @@ class Companion {
         this.close();
         this.hidden = !this.hidden;
         this.prefs.set_boolean('hidden', this.hidden);
-        this.pet.visible = !this.hidden;
+        this.syncVisibility();
         this.display();
+    }
+
+    syncVisibility() {
+        // GNOME manages visible on every tracked actor, including after overview changes.
+        if (this.hidden) {
+            if (this.pet.get_parent())
+                Main.layoutManager.removeChrome(this.pet);
+            this.pet.hide();
+        } else {
+            this.pet.show();
+            Main.layoutManager.addChrome(this.pet, {affectsStruts: false, trackFullscreen: true});
+        }
     }
 
     home() {
@@ -336,11 +383,13 @@ class Companion {
         this.close();
         GLib.Source.remove(this.timer);
         Main.layoutManager.disconnect(this.monitors);
+        this.theme.disconnect(this.scaleChanged);
         this.desktop.disconnect(this.motion);
         this.opening?.force_exit();
         this.reader.destroy();
         this.player.stop();
-        Main.layoutManager.removeChrome(this.pet);
+        if (this.pet.get_parent())
+            Main.layoutManager.removeChrome(this.pet);
         this.pet.destroy();
         this.indicator.destroy();
     }
