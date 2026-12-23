@@ -38,10 +38,22 @@ struct LocalStatus: ActivitySource {
         }, showTitles ? UnsafeMutableRawPointer(db) : nil) == SQLITE_OK
     }
 
+    private enum Selection {
+        case summary, titles, shortcut
+
+        var threadFields: String {
+            switch self {
+            case .summary: return "NULL, NULL"
+            case .titles: return "t.title, t.thread_id"
+            case .shortcut: return "NULL, q.thread_id"
+            }
+        }
+    }
+
     // A turn can finish before its delegates, even across follow-up turns. Walk
     // ownership up to the visible thread. UNION deduplicates repeated ownership
     // edges and terminates cycles. Only explicit requests can surface a child row.
-    private static func query(showTitles: Bool) -> String {
+    private static func query(_ selection: Selection) -> String {
         """
         WITH RECURSIVE requests AS (
           SELECT thread_id, MIN(created_at) AS since FROM orchestration_v2_projection_runtime_requests
@@ -76,7 +88,7 @@ struct LocalStatus: ActivitySource {
                     WHEN a.started_at IS NOT NULL THEN a.started_at
                     WHEN r.status IN ('completed','failed') AND a.completed_at > r.completed_at THEN a.completed_at
                     WHEN r.status IN ('completed','failed') THEN r.completed_at ELSE r.requested_at END,
-               \(showTitles ? "t.title, t.thread_id" : "NULL, NULL"), a.agents
+               \(selection.threadFields), a.agents
         FROM orchestration_v2_projection_threads t
         LEFT JOIN requests q ON q.thread_id = t.thread_id
         LEFT JOIN activity a ON a.thread_id = t.thread_id
@@ -95,7 +107,7 @@ struct LocalStatus: ActivitySource {
         SELECT 1, w.status, c.run_id IS NOT NULL,
           CASE WHEN c.run_id IS NOT NULL THEN c.since
                WHEN w.status IN ('completed','failed') THEN w.ended_at ELSE w.updated_at END,
-          \(showTitles ? "w.title" : "NULL"), NULL, 0
+          \(selection == .titles ? "w.title" : "NULL"), NULL, 0
         FROM workflow_runs w
         LEFT JOIN choices c ON c.run_id = w.run_id AND w.status IN ('running','waiting')
         WHERE w.status IN ('running','waiting','paused','queued')
@@ -114,6 +126,18 @@ struct LocalStatus: ActivitySource {
     }
 
     func read(showTitles: Bool, since: Date) -> [ActivityItem]? {
+        read(showTitles ? .titles : .summary, since: since)
+    }
+
+    // Resolve only on demand. A workflow or a second request makes the target ambiguous.
+    func pendingThreadLink() -> URL? {
+        guard let requests = read(.shortcut, since: Date())?.filter({ $0.state == .input }),
+              requests.count == 1 else { return nil }
+        return requests[0].threadLink
+    }
+
+    private func read(_ selection: Selection, since: Date) -> [ActivityItem]? {
+        let showTitles = selection == .titles
         var handle: OpaquePointer?
         let result = sqlite3_open_v2(path, &handle, SQLITE_OPEN_READONLY, nil)
         defer { sqlite3_close(handle) }
@@ -125,14 +149,14 @@ struct LocalStatus: ActivitySource {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        guard sqlite3_prepare_v2(db, Self.query(showTitles: showTitles), -1, &stmt, nil) == SQLITE_OK,
+        guard sqlite3_prepare_v2(db, Self.query(selection), -1, &stmt, nil) == SQLITE_OK,
               sqlite3_bind_text(stmt, 1, iso.string(from: since), -1, copy) == SQLITE_OK else { return nil }
 
         func string(_ i: Int32) -> String? {
             sqlite3_column_text(stmt, i).map { String(cString: $0) }
         }
         let environmentFile = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("environment-id")
-        let environment = showTitles ? (try? String(contentsOf: environmentFile, encoding: .utf8))?
+        let environment = selection != .summary ? (try? String(contentsOf: environmentFile, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let seconds = ISO8601DateFormatter()
         var items: [ActivityItem] = []

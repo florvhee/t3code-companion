@@ -13,12 +13,15 @@ enum Placement {
 }
 
 final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
-    private let sources: [ActivitySource] = [LocalStatus()]
+    private let local = LocalStatus()
+    private lazy var sources: [ActivitySource] = [local]
+    private var openingRequest = false
     private let model = ActivityModel(seenThrough: UserDefaults.standard.object(forKey: "lastVisit") as? Date ?? Date())
     private let popover = NSPopover()
     private let options = NSPopover()
     private let queue = DispatchQueue(label: "be.galaadh.pet.activity", qos: .utility)
     private var demoMood = Mood.resting
+    private var demoNightcap = false
     private let pet = PetView(frame: NSRect(x: 0, y: 0, width: 120, height: 108))
     private lazy var panel = NSPanel(contentRect: pet.frame,
         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -50,6 +53,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         options.animates = false
         pet.onOptions = { [weak self] in self?.toggleOptions() }
         pet.onClick = { [weak self] in self?.toggleActivity() }
+        pet.onOpenRequest = { [weak self] in self?.openRequest() }
         pet.onDrop = { [weak self] in self?.rememberPosition() }
         pet.setAccessibilityElement(true)
         pet.setAccessibilityRole(.button)
@@ -155,9 +159,39 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         options.show(relativeTo: pet.bounds, of: pet, preferredEdge: .maxY)
     }
 
+    private func openRequest() {
+        guard !openingRequest else { return }
+        guard !demo else { showActivity(); return }
+        openingRequest = true
+        let revision = model.revision
+        queue.async { [local] in
+            let link = local.pendingThreadLink()
+            DispatchQueue.main.async {
+                guard !self.demo, self.model.revision == revision, self.panel.isVisible else {
+                    self.openingRequest = false
+                    return
+                }
+                guard let link else {
+                    self.openingRequest = false
+                    self.showActivity()
+                    return
+                }
+                T3Code.open(link) { opened in
+                    self.openingRequest = false
+                    guard !self.demo, self.model.revision == revision, self.panel.isVisible else { return }
+                    if opened { self.popover.performClose(nil) } else { self.showActivity() }
+                }
+            }
+        }
+    }
+
     @objc private func toggleActivity() {
+        if popover.isShown { popover.performClose(nil) } else { showActivity() }
+    }
+
+    private func showActivity() {
         options.performClose(nil)
-        if popover.isShown { popover.performClose(nil); return }
+        guard !popover.isShown else { return }
         let anchor: NSView? = panel.isVisible ? pet : item.button
         guard let anchor else { return }
         if demo {
@@ -183,9 +217,11 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if demo {
             if !popover.isShown {
                 let sequence: [(Mood, Gesture?)] = [(.resting,nil), (.working,nil), (.waiting,nil),
-                    (.happy,nil), (.failed,nil), (.offline,nil), (.resting,.yawn), (.resting,.stretch), (.working,.coffee)]
+                    (.happy,nil), (.failed,nil), (.offline,nil), (.resting,.stretch), (.working,.coffee),
+                    (.resting,.sandwich), (.working,.tea), (.resting,.yawn), (.happy,nil), (.happy,.dance)]
                 let step = sequence[index % sequence.count]
                 demoMood = step.0
+                demoNightcap = step.1 == .yawn
                 index += 1
                 apply(ActivityReport(sources: [DemoSource(mood: demoMood)], showTitles: titles), revision: revision)
                 if let gesture = step.1 { pet.play(gesture) }
@@ -213,15 +249,17 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let activity = report.activity
         let count = activity?.inputCount ?? 0
         let mood = demo ? demoMood : reactions.update(activity, now: now)
-        present(mood: mood, count: count)
-        if let moment = moments.due(after: now - launch, mood: mood,
-                                    available: !demo && !popover.isShown && !options.isShown && pet.canPlay) {
+        let hour = Calendar.current.component(.hour, from: readAt)
+        present(mood: mood, count: count, hour: hour)
+        if !demo, let moment = moments.due(after: now - launch, mood: mood, working: activity?.isWorking == true,
+                                           available: !popover.isShown && !options.isShown && pet.canPlay, hour: hour) {
             pet.play(moment)
         }
     }
 
-    private func present(mood: Mood, count: Int) {
-        current = Sprite(mascot: mascot, mood: mood, count: count)
+    private func present(mood: Mood, count: Int, hour: Int = Calendar.current.component(.hour, from: Date())) {
+        let nightcap = demo ? demoNightcap && mood == .resting : LifeMoments.nightcap(hour: hour, mood: mood)
+        current = Sprite(mascot: mascot, mood: mood, count: count, nightcap: nightcap)
         pet.display(current, at: ProcessInfo.processInfo.systemUptime)
         updateAnimation()
         let message = count == 0 ? mood.label : count == 1 ? "1 réponse attendue" : "\(count) réponses attendues"
@@ -230,7 +268,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             label += " · " + Activity.agentLabel(agents)
         }
         status.title = label
-        pet.toolTip = label
+        pet.toolTip = demo ? label : label + "\n⌥ + clic pour ouvrir le fil qui attend ta réponse"
         pet.setAccessibilityLabel(label + " · Afficher l’activité")
         item.button?.toolTip = label
         item.button?.title = count > 0 ? " \(count)" : mood == .failed ? " !" : ""
@@ -242,6 +280,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         demo.toggle()
         index = 0
         reactions = Reactions()
+        if demo { moments.enterDemo() }
         if demo && !panel.isVisible { toggleVisibility() }
         refresh()
     }

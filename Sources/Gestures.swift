@@ -1,7 +1,7 @@
 import Foundation
 
 enum Gesture: Equatable {
-    case ear(right: Bool), nose, tail, lift, land, stretch, yawn, coffee
+    case ear(right: Bool), nose, tail, lift, land, stretch, yawn, coffee, tea, sandwich, dance
 
     static func touch(x: CGFloat, y: CGFloat) -> Self {
         if y < 0.32 && x < 0.78 { return .ear(right: x >= 0.44) }
@@ -12,8 +12,8 @@ enum Gesture: Equatable {
         switch self {
         case .lift: return 0.3
         case .land: return 0.64
-        case .coffee: return 3.2
-        case .stretch, .yawn: return 2.4
+        case .coffee, .tea, .sandwich: return 3.2
+        case .stretch, .yawn, .dance: return 2.4
         default: return 1
         }
     }
@@ -21,6 +21,7 @@ enum Gesture: Equatable {
     // Overlay a gesture on the current state without restarting its clock.
     func apply(to pose: inout Pose, elapsed: TimeInterval) {
         let t = CGFloat(min(1, max(0, elapsed / duration)))
+        // Four positions in the gesture, from 0 to 1. Peak and hold bound the plateau.
         func beat(_ start: CGFloat, _ peak: CGFloat, _ hold: CGFloat, _ end: CGFloat) -> CGFloat {
             smooth((t-start)/(peak-start)) * (1-smooth((t-hold)/(end-hold)))
         }
@@ -51,6 +52,7 @@ enum Gesture: Equatable {
             pose.pink = active
             pose.heart = beat(0.17,0.33,0.46,0.88) + 0.12 * beat(0.23,0.31,0.32,0.4)
         case .tail:
+            pose.laptop *= 1 - active
             pose.jump += 5 * beat(0.1,0.27,0.28,0.52)
             pose.tail = pose.tail * (1-active) + 13 * sin(6 * .pi * t) * active
             pose.turn += 5 * active
@@ -75,6 +77,7 @@ enum Gesture: Equatable {
                 pose.eyes *= 1 - beat(0.17,0.24,0.29,0.45)
             }
         case .stretch:
+            pose.laptop *= 1 - active
             pose.cheer = active
             pose.smile = active
             pose.nod -= 7 * active
@@ -82,31 +85,89 @@ enum Gesture: Equatable {
             pose.tail -= 15 * active
         case .yawn:
             pose.yawn = beat(0.06,0.38,0.6,0.9)
-            pose.eyes = 0
+            pose.eyes = pose.mood == .resting ? 0 : pose.eyes * (1 - active)
             pose.tilt += 12 * active
             pose.nod -= 8 * pose.yawn
             pose.leftEar -= 22 * pose.yawn
             pose.rightEar -= 12 * pose.yawn
-        case .coffee:
+        case .coffee, .tea:
             pose.cup = active
+            pose.tea = self == .tea
             pose.sip = beat(0.21,0.38,0.59,0.73)
             pose.nod += 3 * pose.sip
             pose.eyes *= 1 - pose.sip
             pose.smile = beat(0.68,0.76,0.8,0.96)
             pose.laptop *= 1 - active
+        case .sandwich:
+            pose.sandwich = active
+            pose.bite = beat(0.18,0.29,0.34,0.44) + beat(0.45,0.55,0.60,0.72)
+            pose.nod += 4 * pose.bite
+            pose.eyes *= 1 - pose.bite
+            pose.pink = beat(0.61,0.73,0.8,0.97)
+            pose.laptop *= 1 - active
+        case .dance:
+            let sway = sin(6 * .pi * t) * active
+            pose.turn += 6 * sway
+            pose.tilt += 11 * sway
+            pose.jump += 5 * sway * sway
+            pose.tail -= 12 * sway
+            pose.cheer = 0.7 * active
+            pose.sway = sway
+            pose.smile = 1
+            pose.pink = active
         }
     }
 }
 
 struct LifeMoments {
     private var next: TimeInterval = 90
-    private var stretch = true
+    private var workingSince: TimeInterval?
+    private var dancePending = false
+    private var hadLunch = false
 
-    mutating func due(after seconds: TimeInterval, mood: Mood, available: Bool) -> Gesture? {
-        guard available, seconds >= next, mood == .resting || mood == .working else { return nil }
+    static func nightcap(hour: Int, mood: Mood) -> Bool {
+        mood == .resting && (hour >= 22 || hour < 6)
+    }
+
+    // Demo time is unobserved work. Keep the existing cooldown and lunch history.
+    mutating func enterDemo() {
+        workingSince = nil
+        dancePending = false
+    }
+
+    // Measure work and cooldowns with uptime. Only the choice of gesture uses local time.
+    mutating func due(after seconds: TimeInterval, mood: Mood, working: Bool, available: Bool,
+                      hour: Int, roll: @autoclosure () -> Int = Int.random(in: 0..<100)) -> Gesture? {
+        if !(12..<14).contains(hour) { hadLunch = false }
+        if working || mood != .happy { dancePending = false }
+        if working {
+            if workingSince == nil { workingSince = seconds }
+        } else if let start = workingSince {
+            dancePending = mood == .happy && seconds - start >= 25 * 60
+            workingSince = nil
+        }
+        // The usual two jumps briefly make the mascot unavailable.
+        guard available else { return nil }
+        if dancePending {
+            dancePending = false
+            next = seconds + .random(in: 180...360)
+            return .dance
+        }
+        guard seconds >= next, mood == .resting || mood == .working else { return nil }
         next = seconds + .random(in: 180...360)
-        if mood == .working { return .coffee }
-        defer { stretch.toggle() }
-        return stretch ? .stretch : .yawn
+        let chance = roll()
+        if chance < 4 { return .tail }
+        switch hour {
+        case 6..<12: return chance < 64 ? .coffee : .stretch
+        case 12..<14:
+            if !hadLunch && chance < 64 {
+                hadLunch = true
+                return .sandwich
+            }
+            return chance < 25 ? .yawn : .stretch
+        case 14..<18: return chance < 54 ? .tea : .stretch
+        case 18..<22: return chance < 74 ? .yawn : .stretch
+        default: return chance < 89 ? .yawn : .stretch
+        }
     }
 }

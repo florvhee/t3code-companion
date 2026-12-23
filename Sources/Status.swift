@@ -9,6 +9,7 @@ struct Activity: Equatable {
     var failed = 0
     var agents = 0
     var inputCount: Int { questions + decisions }
+    var isWorking: Bool { working > 0 || agents > 0 }
 
     static func agentLabel(_ count: Int) -> String {
         count == 1 ? "1 sous-agent actif" : "\(count) sous-agents actifs"
@@ -53,6 +54,6 @@ struct Reactions {
         previous = activity
         if activity.inputCount > 0 { return .waiting }
         if now < expires { return recent }
-        return activity.working > 0 || activity.agents > 0 ? .working : .resting
+        return activity.isWorking ? .working : .resting
     }
 }

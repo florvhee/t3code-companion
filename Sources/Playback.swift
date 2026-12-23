@@ -5,6 +5,7 @@ struct Sprite: Equatable {
     let mascot: Mascot
     let mood: Mood
     let count: Int
+    var nightcap = false
 
     // The logical window is always 120 × 108 points. Draw at Retina resolution.
     func image(_ pose: Pose) -> CGImage {
@@ -17,7 +18,7 @@ struct Sprite: Equatable {
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
             context.translateBy(x: 0, y: 216)
             context.scaleBy(x: 2, y: -2)
-            PetArt(mascot: mascot).draw(pose, size: NSSize(width: 120, height: 108), inputCount: count)
+            PetArt(mascot: mascot, nightcap: nightcap).draw(pose, size: NSSize(width: 120, height: 108), inputCount: count)
             return context.makeImage()!
         }
     }
@@ -42,9 +43,10 @@ final class PetView: NSView {
     private var transitionEnd: TimeInterval = 0
     private var gesture: (kind: Gesture, start: TimeInterval)?
     private var timer: Timer?
-    private var press: NSPoint?
+    private var press: (point: NSPoint, shortcut: Bool)?
     private var dragging = false
     var onClick: (() -> Void)?
+    var onOpenRequest: (() -> Void)?
     var onOptions: (() -> Void)?
     var onDrop: (() -> Void)?
     var canPlay: Bool { enabled && !reduced && !dragging && gesture == nil && timer == nil }
@@ -148,11 +150,11 @@ final class PetView: NSView {
     override func rightMouseDown(with event: NSEvent) { onOptions?() }
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { onOptions?(); return }
-        press = event.locationInWindow
+        press = (event.locationInWindow, event.modifierFlags.contains(.option))
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let press, let window else { return }
+        guard let press = press?.point, let window else { return }
         let end = event.locationInWindow
         if !dragging {
             guard hypot(press.x - end.x, press.y - end.y) >= 3 else { return }
@@ -170,8 +172,10 @@ final class PetView: NSView {
             dragging = false
             play(.land)
             onDrop?()
+        } else if press.shortcut {
+            onOpenRequest?()
         } else {
-            let p = convert(press, from: nil)
+            let p = convert(press.point, from: nil)
             play(.touch(x: p.x / bounds.width, y: p.y / bounds.height))
             onClick?()
         }
