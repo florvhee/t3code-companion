@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-app=".build/Galaadh Pet.app"
+app=".build/Pico.app"
 icons=".build/Pico.iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 export MACOSX_DEPLOYMENT_TARGET=13.0
@@ -13,6 +13,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/Pico.icns"
 cp Info.plist "$app/Contents/Info.plist"
+cp LICENSE "$app/Contents/Resources/LICENSE"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 .build/artwork .build/fox.png
