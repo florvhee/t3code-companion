@@ -1,6 +1,6 @@
 # T3 Code Companion
 
-**Pico the fox** and **Moka the cat** live on your Mac desktop. They type while your agents work, wave when [T3 Code](https://t3.codes/) needs a decision, and celebrate when a task finishes.
+**Pico the fox** and **Moka the cat** live on your desktop on macOS and Debian 13 (GNOME 48). They type while your agents work, wave when [T3 Code](https://t3.codes/) needs a decision, and celebrate when a task finishes.
 
 <p align="center">
   <picture>
@@ -10,6 +10,25 @@
 </p>
 
 An independent community project by [Galaadh](https://www.galaadh.com/). The app interface is in French. [Lire le guide en français](README.fr.md) · [MIT license](LICENSE)
+
+## Install on Debian 13
+
+This experimental port targets GNOME Shell 48 on Wayland (amd64 and arm64). It uses the same Swift code for T3 activity, both characters, poses and gestures. GNOME draws the floating companion. Install [T3 Code for Debian](https://t3.codes/docs/install) on the same machine for live activity.
+
+With Docker and this repository checked out, run these commands from its root on the target machine. The build runs the shared tests and produces a package with its own Swift runtime.
+
+```sh
+gnome-shell --version
+docker build -f linux/Dockerfile --output type=local,dest=.build/debian .
+sudo apt install ./.build/debian/t3code-companion_*_$(dpkg --print-architecture).deb
+```
+
+Sign out and back in so GNOME discovers the extension. Enable **Pico** in Extensions or run `gnome-extensions enable pico@florvhee.github.io`. Your desktop must allow extensions. On a managed computer, check with your administrator before installing. The package installs system-wide and activation is per user.
+
+- **Alt + click** is the Linux equivalent of Option + click. The shortcut targets T3 Code's desktop launcher and falls back to activity if unavailable.
+- The top bar icon works even when the mascot is hidden. **Quitter Pico** disables the extension. Enable it again to restart it.
+- Turning animations off in GNOME displays a still pose. The helper reads SQLite outside GNOME Shell. The extension caches the current animation and stops playback when hidden.
+- To remove Pico, run `gnome-extensions disable pico@florvhee.github.io` followed by `sudo apt remove t3code-companion`.
 
 ## Try it on your Mac
 
@@ -59,7 +78,7 @@ If a thread is waiting on two subagents, the mascot keeps typing. The panel show
 
 <p><img src="docs/moments.gif" width="540" alt="Pico and Moka take a coffee break, eat a sandwich, sip tea, yawn and dance"></p>
 
-Pico and Moka follow your Mac’s clock. Look for a nightcap after 10 pm and a dance after at least 25 minutes of continuous work. Requests take priority. The app respects Reduce Motion, and hiding the mascot stops its animation loop.
+Pico and Moka follow your local clock. Look for a nightcap after 10 pm and a dance after at least 25 minutes of continuous work. Requests take priority. The app respects Reduce Motion, and hiding the mascot stops its animation loop.
 
 </details>
 
@@ -68,11 +87,13 @@ Pico and Moka follow your Mac’s clock. Look for a nightcap after 10 pm and a d
 - Every three seconds, Pico reads status metadata from `~/.t3/userdata/statev2.sqlite` in read-only mode. [The SQLite access rules](Sources/LocalStatus.swift) restrict the tables and columns it can read.
 - Titles are off by default. **Afficher les titres** temporarily enables thread and workflow titles. Closing the panel hides them again. Titles can contain sensitive information, so leave them hidden when sharing your screen.
 - Option-click checks for requests again without reading titles. To open a thread, Pico passes a local environment ID and thread ID to T3 Code. It never reads chat messages, prompt text or tool results.
-- Pico makes no network requests and needs no API keys or screen recording access. It stores only the mascot choice, its position and the last activity visit time in macOS preferences.
+- Pico makes no network requests and needs no API keys or screen recording access. Preferences store the mascot, position and last activity visit time. GNOME also remembers whether the mascot is hidden.
 
 Pico relies on T3 Code’s internal database layout. After T3 closes, the last status may be stale or unavailable. Three dots mean Pico cannot read the local state. It retries automatically. A visible badge reflects the last successful read, and simultaneous changes can cancel out a completion animation.
 
 ## Develop
+
+The macOS build and test commands are below. On Linux the Docker build runs the shared checks, exercises Cairo rendering and assembles the Debian package. To run these steps directly in the Swift build environment, use `./linux/build.sh`. The two platforms share the SQLite reader and artwork, with AppKit and Cairo providing the drawing operations.
 
 ```sh
 ./test.sh
