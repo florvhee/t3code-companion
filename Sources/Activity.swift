@@ -91,6 +91,10 @@ struct ActivityReport: Equatable {
 }
 
 struct DemoSource: ActivitySource {
+    static let sequence: [(Mood, Gesture?)] = [(.resting,nil), (.working,nil), (.waiting,nil),
+        (.happy,nil), (.failed,nil), (.offline,nil), (.resting,.stretch), (.working,.coffee),
+        (.resting,.sandwich), (.working,.tea), (.resting,.yawn), (.happy,nil), (.happy,.dance)]
+
     let name = "Démo"
     let mood: Mood
 
@@ -112,5 +116,68 @@ struct DemoSource: ActivitySource {
         if mood == .failed { add(.thread, .failed, "Validation du catalogue", 2) }
         add(.thread, .finished, "Exporter les factures en PDF", 3)
         return items
+    }
+}
+
+#if canImport(Combine)
+import Combine
+extension ActivityModel: ObservableObject {}
+#endif
+
+// Changing privacy mode invalidates every older read, including one already in flight.
+final class ActivityModel {
+    #if canImport(Combine)
+    @Published
+    #endif
+    private(set) var report: ActivityReport?
+    #if canImport(Combine)
+    @Published
+    #endif
+    private(set) var showTitles = false
+    private(set) var revision = 0
+    #if canImport(Combine)
+    @Published
+    #endif
+    private(set) var now = Date()
+    private var lastRead: Date?
+    private var seenThrough: Date
+
+    init(seenThrough: Date = Date()) {
+        self.seenThrough = seenThrough
+    }
+
+    // Only advance to the last successful snapshot, never the wall clock at dismissal.
+    func endVisit() -> Date? {
+        guard let lastRead, lastRead > seenThrough else { return nil }
+        seenThrough = lastRead
+        return lastRead
+    }
+
+    func isNew(_ row: ActivityReport.Row) -> Bool {
+        guard row.item.state == .finished || row.item.state == .failed, let date = row.item.date else { return false }
+        return date > seenThrough
+    }
+
+    func age(_ date: Date) -> String {
+        let minutes = max(0, Int(now.timeIntervalSince(date) / 60))
+        if minutes == 0 { return "< 1 min" }
+        if minutes < 60 { return "\(minutes) min" }
+        let rest = minutes % 60
+        return "\(minutes / 60) h" + (rest == 0 ? "" : " \(rest) min")
+    }
+
+    func setTitles(_ visible: Bool) {
+        revision += 1
+        report = nil
+        showTitles = visible
+    }
+
+    @discardableResult
+    func accept(_ result: ActivityReport, revision: Int, readAt: Date = Date()) -> Bool {
+        guard revision == self.revision else { return false }
+        lastRead = result.available.contains(LocalStatus.host) ? readAt : nil
+        if report != result || abs(readAt.timeIntervalSince(now)) >= 15 { now = readAt }
+        if report != result { report = result }
+        return true
     }
 }

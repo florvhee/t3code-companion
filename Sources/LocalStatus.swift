@@ -18,7 +18,12 @@ enum T3Destination: Equatable {
 }
 
 struct LocalStatus: ActivitySource {
-    let name = "Mac"
+    #if os(Linux)
+    static let host = "Linux"
+    #else
+    static let host = "Mac"
+    #endif
+    let name = host
     var path = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".t3/userdata/statev2.sqlite").path
 
