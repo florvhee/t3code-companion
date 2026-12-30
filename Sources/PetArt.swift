@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 // Logical canvas 160 × 144, with y increasing downwards.
 enum Mascot: String, CaseIterable {
@@ -11,62 +11,28 @@ enum Mascot: String, CaseIterable {
 struct PetArt {
     let mascot: Mascot
     var nightcap = false
+    #if os(Linux)
+    let context: OpaquePointer
+    #endif
     private var cat: Bool { mascot == .moka }
-    private var ink: NSColor { Self.color(0x382335) }
-    private var milk: NSColor { Self.color(0xfff0ce) }
-    private var white: NSColor { Self.color(0xfffcf6) }
-    private var fur: NSColor { Self.color(cat ? 0xb68267 : 0xf17a34) }
-    private var honey: NSColor { Self.color(cat ? 0xe7ac7e : 0xffac46) }
-    private var rust: NSColor { Self.color(cat ? 0x805046 : 0xc8522f) }
-    private var blush: NSColor { Self.color(0xff947e) }
-    private var mint: NSColor { Self.color(cat ? 0x93baff : 0x63d5b2) }
-    private var teal: NSColor { Self.color(cat ? 0x5876c0 : 0x247f79) }
+    var ink: ArtColor { Self.color(0x382335) }
+    private var milk: ArtColor { Self.color(0xfff0ce) }
+    private var white: ArtColor { Self.color(0xfffcf6) }
+    private var fur: ArtColor { Self.color(cat ? 0xb68267 : 0xf17a34) }
+    private var honey: ArtColor { Self.color(cat ? 0xe7ac7e : 0xffac46) }
+    private var rust: ArtColor { Self.color(cat ? 0x805046 : 0xc8522f) }
+    private var blush: ArtColor { Self.color(0xff947e) }
+    private var mint: ArtColor { Self.color(cat ? 0x93baff : 0x63d5b2) }
+    private var teal: ArtColor { Self.color(cat ? 0x5876c0 : 0x247f79) }
 
-    static func color(_ rgb: Int) -> NSColor {
-        NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-                blue: CGFloat(rgb & 255) / 255, alpha: 1)
-    }
-
-    private func shape(_ fill: NSColor?, _ width: CGFloat = 0, _ start: (CGFloat,CGFloat),
-                              _ draw: (NSBezierPath) -> Void) {
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: start.0, y: start.1))
-        draw(path)
-        if let fill { path.close(); fill.setFill(); path.fill() }
-        if width > 0 {
-            ink.setStroke()
-            path.lineWidth = width
-            path.lineJoinStyle = .round
-            path.lineCapStyle = .round
-            path.stroke()
+    func draw(_ pose: Pose, size: NSSize, inputCount: Int = 0) {
+        layer {
+            scale(x: size.width / 160, y: size.height / 144)
+            paint(pose, inputCount: inputCount)
         }
     }
 
-    private func oval(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ fill: NSColor, _ stroke: CGFloat = 0) {
-        let p = NSBezierPath(ovalIn: NSRect(x:x, y:y, width:w, height:h))
-        fill.setFill(); p.fill()
-        if stroke > 0 { ink.setStroke(); p.lineWidth = stroke; p.stroke() }
-    }
-
-    private func layer(_ x: CGFloat = 0, _ y: CGFloat = 0, angle: CGFloat = 0,
-                              mirror: Bool = false, draw: () -> Void) {
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        var t = AffineTransform()
-        t.translate(x: x, y: y)
-        t.rotate(byDegrees: angle)
-        if mirror { t.scale(x: -1, y: 1) }
-        (t as NSAffineTransform).concat()
-        draw()
-    }
-
-    func draw(_ pose: Pose, size: NSSize, inputCount: Int = 0) {
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        var scale = AffineTransform()
-        scale.scale(x: size.width / 160, y: size.height / 144)
-        (scale as NSAffineTransform).concat()
-
+    private func paint(_ pose: Pose, inputCount: Int) {
         let lift = pose.jump
         oval(30 + lift, 126, 101 - 2 * lift, 11 - 0.3 * lift, ink.withAlphaComponent(0.23 - lift * 0.01))
         layer(0, 2 - lift) {
@@ -103,7 +69,7 @@ struct PetArt {
         let heart = pose.heart, sweep = abs(pose.sweep)
         if heart > 0.02 {
             layer(16, 29 - 8 * pose.pink, angle:-12 * heart) {
-                NSGraphicsContext.current?.cgContext.scaleBy(x: heart, y: heart)
+                scale(x: heart, y: heart)
                 shape(Self.color(0xff697e),2.6,(0,11)) { p in
                     p.c(-5,7,-14,0,-12,-6); p.c(-10,-13,-3,-12,0,-6)
                     p.c(4,-13,11,-12,12,-6); p.c(14,0,6,7,0,11)
@@ -113,15 +79,11 @@ struct PetArt {
         }
         if sweep > 0.08 {
             layer(pose.sweep < 0 ? 123 : 14, 14 - 3 * sweep, angle:-10, mirror: pose.sweep < 0) {
-                NSGraphicsContext.current?.cgContext.scaleBy(x: sweep,y:sweep)
+                scale(x: sweep,y:sweep)
                 for k in 0...1 {
-                    let p = NSBezierPath()
-                    p.move(to: NSPoint(x: -1 + 6*k, y:5 - 4*k))
-                    p.line(to: NSPoint(x: -7 + 7*k, y:2 - 8*k))
-                    p.lineCapStyle = .round
-                    p.lineWidth = 3.5
-                    mint.setStroke()
-                    p.stroke()
+                    stroke(mint, 3.5, (CGFloat(-1 + 6*k), CGFloat(5 - 4*k))) {
+                        $0.l(CGFloat(-7 + 7*k), CGFloat(2 - 8*k))
+                    }
                 }
             }
         }
@@ -130,12 +92,9 @@ struct PetArt {
     private func catTail(_ angle: CGFloat) {
         layer(90, 117, angle: min(4, angle * 0.6 - 4)) {
             for (w, c) in [(21.0,ink),(13.0,fur)] {
-                let p=NSBezierPath()
-                p.move(to:NSPoint(x:0,y:0))
-                p.c(29,9,47,-2,42,-30); p.c(37,-54,44,-59,52,-59)
-                p.lineWidth=w
-                p.lineCapStyle = .round
-                c.setStroke(); p.stroke()
+                stroke(c, w, (0,0)) { p in
+                    p.c(29,9,47,-2,42,-30); p.c(37,-54,44,-59,52,-59)
+                }
             }
             for (x,y) in [(35.0,-29.0),(35.0,-40.0)] {
                 shape(rust,0,(x,y)) { p in p.l(x+13,y-2);p.l(x+14,y+3);p.l(x+1,y+5) }
@@ -171,14 +130,9 @@ struct PetArt {
             if up > 0 || pose.laptop > 0 {
                 let root = 70 + sign * 20
                 for (width, color) in [(16.0, ink), (10.0, fur)] {
-                    let arm = NSBezierPath()
-                    arm.move(to: NSPoint(x: root, y: 108))
-                    arm.curve(to: NSPoint(x: x, y: y), controlPoint1: NSPoint(x: root + sign * 11 * up, y: 111),
-                              controlPoint2: NSPoint(x: x, y: y + 9 * up))
-                    arm.lineWidth = width
-                    arm.lineCapStyle = .round
-                    color.setStroke()
-                    arm.stroke()
+                    stroke(color, width, (root,108)) {
+                        $0.c(root + sign * 11 * up, 111, x, y + 9 * up, x, y)
+                    }
                 }
             }
             layer(x, y, angle: sign * 23 * up + 24 * wave * pose.wave) {
@@ -213,7 +167,7 @@ struct PetArt {
 
     private func sandwich(_ pose: Pose) {
         layer(70, 106 - 14 * pose.bite, angle: -5 * pose.bite) {
-            NSGraphicsContext.current?.cgContext.scaleBy(x: pose.sandwich, y: pose.sandwich)
+            scale(x: pose.sandwich, y: pose.sandwich)
             shape(honey, 2.8, (-21,1)) { p in
                 p.l(21,1); p.l(19,8); p.c(18,14,-18,14,-19,8)
             }
@@ -232,7 +186,7 @@ struct PetArt {
 
     private func drink(_ pose: Pose) {
         layer(70, 105 - pose.sip * 16, angle: -pose.sip * 10) {
-            NSGraphicsContext.current?.cgContext.scaleBy(x: pose.cup, y: pose.cup)
+            scale(x: pose.cup, y: pose.cup)
             oval(6, -7, 14, 14, milk, 3)
             oval(9, -4, 8, 8, ink)
             shape(pose.tea ? mint : white, 3, (-13,-9)) { p in
@@ -246,20 +200,16 @@ struct PetArt {
                 oval(-3,-4,6,6,mint)
             }
             for x: CGFloat in [-6,4] {
-                let steam = NSBezierPath()
-                steam.move(to: NSPoint(x:x,y:-16))
-                steam.c(x-6,-21,x+6,-23,x,-28)
-                steam.lineWidth = 2.4
-                steam.lineCapStyle = .round
-                milk.withAlphaComponent(0.9 - pose.sip * 0.7).setStroke()
-                steam.stroke()
+                stroke(milk.withAlphaComponent(0.9 - pose.sip * 0.7), 2.4, (x,-16)) {
+                    $0.c(x-6,-21,x+6,-23,x,-28)
+                }
             }
         }
     }
 
     private func computer(_ pose: Pose) {
         layer(70, 126) {
-            NSGraphicsContext.current?.cgContext.scaleBy(x: 0.75 + 0.25 * pose.laptop, y: pose.laptop)
+            scale(x: 0.75 + 0.25 * pose.laptop, y: pose.laptop)
             shape(Self.color(0x526281), 3.6, (-24,-1)) { p in p.l(-29,-21); p.l(29,-21); p.l(24,-1) }
             oval(-4, -15, 8, 8, mint)
             shape(nil, 4, (-32,0)) { $0.l(32,0) }
@@ -268,13 +218,9 @@ struct PetArt {
             let direction: CGFloat = pose.tap > 0 ? -1 : 1
             layer(70 + 37 * direction, 101) {
                 for offset: CGFloat in [-1, 1] {
-                    let line = NSBezierPath()
-                    line.move(to: NSPoint(x: 0, y: offset * 3))
-                    line.line(to: NSPoint(x: direction * 5, y: offset * 6))
-                    line.lineWidth = 2.3
-                    line.lineCapStyle = .round
-                    mint.withAlphaComponent(0.85 * abs(pose.tap)).setStroke()
-                    line.stroke()
+                    stroke(mint.withAlphaComponent(0.85 * abs(pose.tap)), 2.3, (0, offset * 3)) {
+                        $0.l(direction * 5, offset * 6)
+                    }
                 }
             }
         }
@@ -314,9 +260,7 @@ struct PetArt {
                 }
             } else {
                 let size: CGFloat = mark.count == 1 ? 22 : mark.count == 2 ? 17 : 12
-                let attrs: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:size,weight:.heavy),.foregroundColor:ink]
-                let text = mark as NSString, s = text.size(withAttributes:attrs)
-                text.draw(at:NSPoint(x:-s.width/2,y:-s.height/2-1),withAttributes:attrs)
+                label(mark, size: size)
             }
         }
     }
@@ -377,12 +321,7 @@ struct PetArt {
                 if pink > 0.5 {
                     for i in [0,1,2] {
                         let x = CGFloat(37 + i * 4)
-                        let p = NSBezierPath()
-                        p.move(to: NSPoint(x:x,y:72))
-                        p.line(to: NSPoint(x:x - 1.4,y:74.5))
-                        p.lineWidth = 1.35
-                        p.lineCapStyle = .round
-                        milk.setStroke();p.stroke()
+                        stroke(milk, 1.35, (x,72)) { $0.l(x - 1.4,74.5) }
                     }
                 }
                 if pose.smile > 0.55 || (right && wink > 0.5) {
@@ -412,12 +351,5 @@ struct PetArt {
         } else {
             shape(nil,2.1,(62,78)) { p in p.c(65,82,69,80,70,76);p.c(71,80,75,82,78,78) }
         }
-    }
-}
-
-private extension NSBezierPath {
-    func l(_ x: CGFloat,_ y: CGFloat) { line(to: NSPoint(x:x,y:y)) }
-    func c(_ a: CGFloat,_ b: CGFloat,_ c: CGFloat,_ d: CGFloat,_ x: CGFloat,_ y: CGFloat) {
-        curve(to: NSPoint(x:x,y:y),controlPoint1: NSPoint(x:a,y:b),controlPoint2: NSPoint(x:c,y:d))
     }
 }

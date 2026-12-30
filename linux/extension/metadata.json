@@ -1,0 +1,8 @@
+{
+    "uuid": "pico@florvhee.github.io",
+    "name": "Pico · T3 Code Companion",
+    "description": "Pico and Moka follow T3 Code activity locally on GNOME.",
+    "url": "https://github.com/florvhee/t3code-companion",
+    "shell-version": ["48"],
+    "settings-schema": "org.gnome.shell.extensions.pico"
+}

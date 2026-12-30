@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import Foundation
+#endif
 import SQLite3
 
 @main
@@ -10,7 +14,11 @@ struct Checks {
         motion()
         moments()
         gesturesAndPosition()
+        #if canImport(AppKit)
         rendering()
+        #else
+        linuxChecks()
+        #endif
         print("OK · Reactions, local activity, subagents, privacy, shortcut, multiple sources, placement, wait times, new results, daily gestures and both mascots")
     }
 
@@ -349,14 +357,17 @@ struct Checks {
         precondition(Gesture.touch(x: 0.61, y: 0.2) == .ear(right: true))
         precondition(Gesture.touch(x: 0.43, y: 0.52) == .nose)
         precondition(Gesture.touch(x: 0.88, y: 0.75) == .tail)
+        #if canImport(AppKit)
         let screen = NSRect(x: 0, y: 25, width: 900, height: 600)
         let other = NSRect(x: -900, y: 25, width: 900, height: 600)
         let pet = NSRect(x: -300, y: 70, width: 120, height: 108)
         precondition(Placement.fit(pet, screens: [screen, other]) == pet.origin)
         precondition(Placement.fit(pet, screens: [screen]) == nil)
         precondition(Placement.fit(pet.offsetBy(dx: 1150, dy: -60), screens: [screen]) == NSPoint(x:780,y:25))
+        #endif
     }
 
+    #if canImport(AppKit)
     @MainActor static func rendering() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         func pixels(_ image: CGImage) -> Data { image.dataProvider!.data! as Data }
@@ -438,4 +449,5 @@ struct Checks {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
         precondition(!panel.isVisible && layer.animationKeys() == nil)
     }
+    #endif
 }

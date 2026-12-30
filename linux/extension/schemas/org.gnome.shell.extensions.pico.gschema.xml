@@ -1,0 +1,8 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.pico" path="/org/gnome/shell/extensions/pico/">
+    <key name="mascot" type="s"><choices><choice value="Pico"/><choice value="Moka"/></choices><default>'Pico'</default></key>
+    <key name="position" type="ai"><default>[]</default></key>
+    <key name="hidden" type="b"><default>false</default></key>
+    <key name="last-visit" type="d"><default>0.0</default></key>
+  </schema>
+</schemalist>

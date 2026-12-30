@@ -1,0 +1,37 @@
+.pico-panel {
+    color: #f5f4fa;
+    background-color: #23242c;
+    border: 1px solid #525361;
+    border-radius: 18px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+    padding: 14px;
+    width: 316px;
+    spacing: 5px;
+    font-size: 15px;
+}
+.pico-heading { font-size: 18px; font-weight: bold; padding: 5px; }
+.pico-row { spacing: 10px; }
+.pico-card {
+    border: 2px solid transparent;
+    border-radius: 13px;
+    background-color: #32343e;
+    padding: 7px;
+    margin: 4px 0 6px;
+}
+.pico-selected { border-color: #74d9be; background-color: #28403f; }
+.pico-name { text-align: center; font-weight: bold; }
+.pico-action { border-radius: 9px; padding: 9px; }
+.pico-small { background-color: #3a3b46; padding: 6px 8px; border-radius: 9px; font-size: 12px; }
+.pico-action:hover, .pico-small:hover, .pico-card:hover, .pico-action:focus, .pico-small:focus, .pico-card:focus { background-color: #494b58; }
+.pico-group { padding: 8px 7px; }
+.pico-groups { spacing: 3px; }
+.pico-list { max-height: 388px; padding-right: 8px; }
+.pico-state { font-weight: bold; }
+.pico-number { font-weight: bold; background-color: #393b46; border-radius: 12px; padding: 3px 10px; }
+.pico-entry { padding: 4px 10px 4px 30px; }
+.pico-title { font-size: 14px; max-width: 214px; }
+.pico-detail, .pico-footer { font-size: 12px; color: #c3c4d2; padding-top: 3px; }
+.pico-detail { max-width: 256px; }
+.pico-footer { padding: 9px 5px 1px; border-top: 1px solid #41434e; }
+.pico-error { color: #ff9b9b; }
+.pico-indicator { spacing: 4px; }

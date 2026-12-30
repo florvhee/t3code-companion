@@ -216,9 +216,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let titles = model.showTitles
         if demo {
             if !popover.isShown {
-                let sequence: [(Mood, Gesture?)] = [(.resting,nil), (.working,nil), (.waiting,nil),
-                    (.happy,nil), (.failed,nil), (.offline,nil), (.resting,.stretch), (.working,.coffee),
-                    (.resting,.sandwich), (.working,.tea), (.resting,.yawn), (.happy,nil), (.happy,.dance)]
+                let sequence = DemoSource.sequence
                 let step = sequence[index % sequence.count]
                 demoMood = step.0
                 demoNightcap = step.1 == .yawn
