@@ -10,7 +10,7 @@ root="$temp/pkg"
 extension="$root/usr/share/gnome-shell/extensions/pico@florvhee.github.io"
 doc="$root/usr/share/doc/t3code-companion"
 mkdir -p "$extension" "$doc" "$root/DEBIAN" "$out"
-sources=(Sources/{Activity,LocalStatus,Status,PetArt,Motion,Gestures}.swift linux/bridge/{CairoDrawing,Frames,Monitor}.swift)
+sources=(Sources/{Activity,LocalStatus,DesktopCache,LinkedMachines,Status,PetArt,Motion,Gestures}.swift linux/bridge/{CairoDrawing,Frames,Monitor}.swift)
 swiftc -swift-version 5 -I linux/modules "${sources[@]}" Tests/Checks.swift linux/tests/LinuxChecks.swift -o "$temp/checks"
 "$temp/checks"
 cp -R linux/extension/. "$extension/"

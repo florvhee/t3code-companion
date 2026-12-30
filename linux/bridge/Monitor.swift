@@ -27,10 +27,13 @@ struct Snapshot: Encodable {
     let gesture: String?
     let readAt: Double?
     let groups: [Group]
+    let sources: [String]
+    let unavailable: [String]
 }
 
 struct Monitor {
     var local = LocalStatus()
+    var linked = LinkedMachines()
     private var reactions = Reactions()
     private var moments = LifeMoments()
     private var demoing = false
@@ -43,10 +46,10 @@ struct Monitor {
             moments.enterDemo()
             demoing.toggle()
         }
-        let source: ActivitySource
-        if let demo { source = DemoSource(mood: demo.0) } else { source = local }
         let date = Date()
-        let report = ActivityReport(sources: [source], showTitles: poll.titles, now: date)
+        let sources: [ActivitySource]
+        if let demo { sources = [DemoSource(mood: demo.0)] } else { sources = [local] + linked.sources(now: date) }
+        let report = ActivityReport(sources: sources, showTitles: poll.titles, now: date)
         let model = ActivityModel(seenThrough: Date(timeIntervalSince1970: poll.seen))
         model.accept(report, revision: 0, readAt: date)
         let now = ProcessInfo.processInfo.systemUptime
@@ -69,7 +72,7 @@ struct Monitor {
             if agents > 0 { details.append(Activity.agentLabel(agents)) }
             if fresh > 0 { details.append(fresh == 1 ? "1 nouveau" : "\(fresh) nouveaux") }
             let items = !poll.titles ? [] : rows.map { row -> Snapshot.Item in
-                var parts = [row.item.kind.rawValue]
+                var parts = [row.source, row.item.kind.rawValue]
                 if let time = row.item.date { parts.append("depuis " + model.age(time)) }
                 if model.isNew(row) { parts.append("Nouveau") }
                 var detail = parts.joined(separator: " · ")
@@ -83,6 +86,7 @@ struct Monitor {
         }
         return Snapshot(mood: mood.rawValue, label: label, count: count, nightcap: nightcap,
                         gesture: gesture.map { String(describing: $0) },
-                        readAt: demoing || activity == nil ? nil : date.timeIntervalSince1970, groups: groups)
+                        readAt: demoing || activity == nil ? nil : date.timeIntervalSince1970, groups: groups,
+                        sources: report.available, unavailable: report.unavailable)
     }
 }
