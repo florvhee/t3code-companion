@@ -408,6 +408,13 @@ struct Checks {
         try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, long)))], from: 30)
         precondition(report(now.addingTimeInterval(7200)).activity == Activity(working: 200))
 
+        // A question outlives the connection, but the subagents running beside it do not.
+        try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("ask", "running", asks: true, agents: 2)])))], from: 40)
+        precondition(report(now).activity == Activity(questions: 1, agents: 2) && report(now).available == ["Atelier"])
+        let asking = report(now.addingTimeInterval(660))
+        precondition(asking.unavailable == ["Atelier"] && asking.rows.map { $0.item.state } == [.input])
+        precondition(asking.rows.allSatisfy { $0.item.agents == 0 })
+
         // T3 writes while Pico reads: any cut or damaged file gives an answer or an error, never a crash.
         for name in ["000005.ldb", "000009.log"] {
             let file = cache.folder.appendingPathComponent(name)
@@ -425,8 +432,8 @@ struct Checks {
 
         // An unreadable cache keeps the last result for a minute, then leaves this machine on its own.
         try Data([1, 2, 3]).write(to: cache.folder.appendingPathComponent("000005.ldb"))
-        precondition(linked.sources(now: now.addingTimeInterval(7230)).count == 1)
-        precondition(linked.sources(now: now.addingTimeInterval(7300)).isEmpty)
+        precondition(linked.sources(now: now.addingTimeInterval(690)).count == 1)
+        precondition(linked.sources(now: now.addingTimeInterval(760)).isEmpty)
         precondition((try? DesktopCache.snappy([11, 8, 97, 98, 99, 17, 3])) == Array("abcabcabcab".utf8))
         precondition((try? DesktopCache.snappy([11, 8, 97, 98, 99, 17, 9])) == nil)
     }

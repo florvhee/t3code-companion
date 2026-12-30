@@ -16,8 +16,15 @@ struct LinkedMachine: ActivitySource {
         let items = threads.compactMap { $0.item(environment: environment) }
         let latest = threads.compactMap { Shell.date($0.updatedAt) }.max() ?? .distantPast
         silent = now.timeIntervalSince(latest) > Self.patience && items.contains(where: Self.isLive)
-        // A pending question is silent by nature. It stays until T3 says otherwise.
-        self.items = silent ? items.filter { !Self.isLive($0) } : items
+        // A pending question is silent by nature. It stays until T3 says otherwise,
+        // without the subagents that were running beside it.
+        self.items = !silent ? items : items.compactMap { item in
+            guard Self.isLive(item) else { return item }
+            guard item.state == .input else { return nil }
+            var item = item
+            item.agents = 0
+            return item
+        }
     }
 
     func read(showTitles: Bool, since: Date) -> [ActivityItem]? {
@@ -33,7 +40,7 @@ struct LinkedMachine: ActivitySource {
     }
 
     private static func isLive(_ item: ActivityItem) -> Bool {
-        item.state == .working || (item.state != .input && item.agents > 0)
+        item.state == .working || item.agents > 0
     }
 }
 
