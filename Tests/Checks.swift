@@ -11,6 +11,7 @@ struct Checks {
         reactions()
         try storage()
         sourcesAndPrivacy()
+        try linkedMachines()
         motion()
         moments()
         gesturesAndPosition()
@@ -19,7 +20,7 @@ struct Checks {
         #else
         linuxChecks()
         #endif
-        print("OK · Reactions, local activity, subagents, privacy, shortcut, multiple sources, placement, wait times, new results, daily gestures and both mascots")
+        print("OK · Reactions, local activity, subagents, privacy, shortcut, multiple sources, linked machines, placement, wait times, new results, daily gestures and both mascots")
     }
 
     static func reactions() {
@@ -149,6 +150,8 @@ struct Checks {
         execute("ALTER TABLE orchestration_v2_projection_threads RENAME COLUMN title TO hidden")
         execute("ALTER TABLE workflow_runs RENAME COLUMN title TO hidden")
         precondition(local.shortcutDestination() == .thread(link!))
+        let remote = ActivityItem(kind: .thread, state: .input, date: nil, title: nil, threadLink: URL(string: "t3code://threads/x/y"))
+        precondition(local.shortcutDestination(linked: [remote]) == nil)
         precondition(local.read(showTitles: false, since: now)!.allSatisfy { $0.title == nil && $0.threadLink == nil })
         try "bad".write(to: folder.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
         precondition(local.shortcutDestination() == nil)
@@ -160,6 +163,7 @@ struct Checks {
         execute("ALTER TABLE workflow_runs RENAME COLUMN hidden TO title")
         precondition(read().activity?.inputCount == 0)
         precondition(local.shortcutDestination() == .application)
+        precondition(local.shortcutDestination(linked: [remote]) == .thread(remote.threadLink!))
         execute("INSERT INTO orchestration_v2_projection_runtime_requests(thread_id,resolved_at,status,kind,payload_json) VALUES (8,NULL,'pending','permission','')")
         precondition(read().activity?.inputCount == 1)
         precondition(local.shortcutDestination() == .thread(URL(string: "t3code://threads/\(environment)/8")!))
@@ -241,6 +245,226 @@ struct Checks {
         precondition(fox.update(finished, now: 3) == .happy)
         precondition(fox.update(finished, now: 10) == .resting)
         precondition(fox.update(Activity(waiting: 1), now: 11) == .resting)
+    }
+
+    // Writes the small part of Chromium's format that T3 Code's desktop cache uses.
+    struct Cache {
+        typealias Bytes = [UInt8]
+        let folder: URL
+        static let shell: Bytes = [0, 2, 7, 1], config: Bytes = [0, 2, 4, 1]
+
+        static func varint(_ number: Int) -> Bytes {
+            number < 128 ? [UInt8(number)] : [UInt8(number & 127 | 128)] + varint(number >> 7)
+        }
+        static func little(_ number: Int, _ count: Int) -> Bytes { (0..<count).map { UInt8(number >> (8 * $0) & 255) } }
+        static let names: [(Bytes, Bytes)] = [
+            ([0, 0, 0, 0, 201, 1, 0, 120, 25] + DesktopCache.utf16("t3code:connection-runtime"), [2]),
+            ([0, 2, 0, 0, 50, 7, 0], DesktopCache.utf16("shell")),
+            ([0, 2, 0, 0, 50, 4, 0], DesktopCache.utf16("server-config")),
+        ]
+        static func text(_ json: String, wide: Bool = false) -> Bytes {
+            let body = wide ? json.utf16.flatMap { [UInt8($0 & 255), UInt8($0 >> 8)] } : Bytes(json.utf8)
+            var value: Bytes = [255, 21, 254]
+            value += Bytes(repeating: 0, count: 12)
+            value += wide ? [255, 16, 0, 99] : [255, 16, 34]
+            value += varint(body.count)
+            return value + body
+        }
+        static func literal(_ bytes: Bytes) -> Bytes {
+            var packed = varint(bytes.count)
+            packed.append(62 << 2)
+            packed += little(bytes.count - 1, 3)
+            return packed + bytes
+        }
+
+        func log(_ entries: [(Bytes, Bytes)], from sequence: Int) throws {
+            var record = Self.little(sequence, 8) + Self.little(entries.count, 4)
+            for (key, value) in entries {
+                record.append(1)
+                record += Self.varint(key.count) + key
+                record += Self.varint(value.count) + value
+            }
+            var file = Bytes(), rest = record[...], first = true
+            while first || !rest.isEmpty {
+                let room = 32768 - file.count % 32768
+                if room < 7 { file += Bytes(repeating: 0, count: room); continue }
+                let part = rest.prefix(room - 7)
+                rest = rest.dropFirst(part.count)
+                let type: UInt8 = first ? (rest.isEmpty ? 1 : 2) : (rest.isEmpty ? 4 : 3)
+                file += [0, 0, 0, 0] + Self.little(part.count, 2)
+                file.append(type)
+                file += part
+                first = false
+            }
+            try Data(file).write(to: folder.appendingPathComponent("000009.log"))
+        }
+
+        func table(_ entries: [(Bytes, Bytes)], sequence: Int) throws {
+            func block(_ rows: [(Bytes, Bytes)]) -> Bytes {
+                var bytes = Bytes()
+                for (key, value) in rows {
+                    bytes.append(0)
+                    bytes += Self.varint(key.count) + Self.varint(value.count)
+                    bytes += key + value
+                }
+                return bytes + Self.little(0, 4) + Self.little(1, 4)
+            }
+            var file = Bytes(), index: [(Bytes, Bytes)] = []
+            func add(_ bytes: Bytes, packed: Bool) -> Bytes {
+                let stored = packed ? Self.literal(bytes) : bytes
+                let handle = Self.varint(file.count) + Self.varint(stored.count)
+                file += stored
+                file += [packed ? 1 : 0, 0, 0, 0, 0]
+                return handle
+            }
+            for (step, entry) in entries.sorted(by: { $0.0.lexicographicallyPrecedes($1.0) }).enumerated() {
+                let key = entry.0 + [1] + Self.little(sequence, 7)
+                index.append((key, add(block([(key, entry.1)]), packed: step % 2 == 0)))
+            }
+            let handle = add(block(index), packed: false)
+            var footer: Bytes = [0, 0] + handle
+            footer += Bytes(repeating: 0, count: 48 - footer.count)
+            file += footer
+            try Data(file).write(to: folder.appendingPathComponent("000005.ldb"))
+        }
+    }
+
+    static func linkedMachines() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cache = Cache(folder: root.appendingPathComponent("app.indexeddb.leveldb"))
+        try fm.createDirectory(at: cache.folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let own = UUID().uuidString.lowercased(), other = UUID().uuidString.lowercased()
+        let environmentFile = root.appendingPathComponent("environment-id")
+        try (own + "\n").write(to: environmentFile, atomically: true, encoding: .utf8)
+        let now = ISO8601DateFormatter().date(from: "2026-03-05T12:00:00Z")!
+        func machines() -> LinkedMachines {
+            LinkedMachines(cache: DesktopCache(folder: cache.folder), environmentFile: environmentFile)
+        }
+        func thread(_ id: String, _ status: String, updated: String = "11:59:30", ended: String = "05T11:55:00",
+                    archived: Bool = false, asks: Bool = false, agents: Int = 0, parent: String = "null") -> String {
+            """
+            {"id":"\(id)","status":"\(status)","title":"Secret é","latestVisibleMessage":{"text":"Secret"},
+             "updatedAt":"2026-03-05T\(updated).000Z","archivedAt":\(archived ? "\"2026-03-05T11:00:00.000Z\"" : "null"),
+             "pendingRuntimeRequest":\(asks ? #"{"id":"r","kind":"user_input","createdAt":"2026-03-05T11:58:00.000Z"}"# : "null"),
+             "latestRunRequestedAt":"2026-03-05T11:50:00.000Z","latestRunCompletedAt":"2026-03-\(ended).000Z",
+             "runningSubagentCount":\(agents),"lineage":{"relationshipToParent":\(parent)}}
+            """
+        }
+        func shell(_ environment: String, _ threads: [String]) -> String {
+            #"{"schemaVersion":4,"environmentId":"\#(environment)","snapshot":{"threads":[\#(threads.joined(separator: ","))]}}"#
+        }
+        func config(_ environment: String, _ label: String, _ more: String = "") -> String {
+            #"{"environmentId":"\#(environment)","config":{"environment":{"label":"\#(label)"\#(more)},"auth":{}}}"#
+        }
+        func key(_ store: Cache.Bytes, _ environment: String) -> Cache.Bytes { store + [1, 36] + DesktopCache.utf16(environment) }
+        let list = [
+            thread("live", "running"), thread("parent", "completed", agents: 2), thread("timer", "waiting"),
+            thread("ask", "running", asks: true), thread("done", "completed"), thread("old", "failed", ended: "01T11:55:00"),
+            thread("idle", "idle"), thread("child", "running", parent: #""subagent""#), thread("archived", "running", archived: true),
+        ]
+
+        precondition(machines().sources(now: now).isEmpty)
+
+        // An older table, with one value in a file of its own as Chromium does above 64 KB.
+        let blobs = root.appendingPathComponent("app.indexeddb.blob/2/06")
+        try fm.createDirectory(at: blobs, withIntermediateDirectories: true)
+        let packed: Cache.Bytes = [255, 17, 2] + Cache.literal(Cache.text(shell(other, list), wide: true))
+        try Data(packed).write(to: blobs.appendingPathComponent("6b9"))
+        var entries = Cache.names
+        entries.append((key(Cache.shell, own), [5] + Cache.text(shell(own, [thread("mine", "running")]))))
+        entries.append((key(Cache.shell, other), [190, 12, 255, 17, 1] + Cache.varint(packed.count) + [0]))
+        entries.append((key([0, 2, 7, 3], other), [0] + Cache.varint(0x6b9) + [0, 0]))
+        entries.append((key(Cache.config, other), [5] + Cache.text(config(other, "Atelier"))))
+        try cache.table(entries, sequence: 10)
+
+        let linked = machines()
+        func report(_ date: Date, titles: Bool = false) -> ActivityReport {
+            ActivityReport(sources: linked.sources(now: date), showTitles: titles, now: date)
+        }
+        let first = report(now)
+        precondition(first.available == ["Atelier"] && first.unavailable.isEmpty)
+        precondition(first.activity == Activity(working: 1, waiting: 2, questions: 1, completed: 1, agents: 2))
+        precondition(first.rows.allSatisfy { $0.item.title == nil && $0.item.threadLink == nil })
+        let visible = report(now, titles: true)
+        precondition(visible.rows.allSatisfy { $0.item.title == "Titre masqué" })
+        precondition(visible.rows.first?.item.threadLink?.absoluteString == "t3code://threads/\(other)/ask")
+
+        // A lost connection leaves the last list in place. Running work expires, a question does not.
+        precondition(report(now.addingTimeInterval(1740)).activity == first.activity)
+        let lost = report(now.addingTimeInterval(1860))
+        precondition(lost.unavailable == ["Atelier"] && lost.available.isEmpty)
+        precondition(lost.rows.map { $0.item.state } == [.input, .waiting, .finished])
+        let local = ActivityReport(sources: [DemoSource(mood: .resting)] + linked.sources(now: now.addingTimeInterval(1860)),
+                                   showTitles: false, now: now.addingTimeInterval(1860))
+        precondition(local.activity?.isWorking == false && local.activity?.inputCount == 1)
+
+        // A quiet machine with nothing running is idle, not lost. A newer log entry replaces the table.
+        try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("timer", "waiting")])))], from: 20)
+        let idle = report(now.addingTimeInterval(7200))
+        precondition(idle.available == ["Atelier"] && idle.activity == Activity(waiting: 1))
+        #if os(Linux)
+        // Another machine's answer does not mark this machine's unread results as seen.
+        var monitor = Monitor()
+        monitor.local.path = "/missing/pico-test.sqlite"
+        monitor.linked = machines()
+        let remote = monitor.snapshot(Poll())
+        precondition(remote.sources == ["Atelier"] && remote.readAt == nil)
+        #endif
+        let long = (0..<200).map { thread("t\($0)", "running", updated: "13:59:50") }
+        try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, long)))], from: 30)
+        precondition(report(now.addingTimeInterval(7200)).activity == Activity(working: 200))
+
+        // Always-on servers get two hours, laptops half an hour, and an unknown machine counts as a laptop.
+        let kinds: [(more: String, staysOn: Bool)] = [
+            (#","platform":{"os":"linux","machine":"laptop"}"#, false),
+            (#","platform":{"os":"linux","machine":"laptop"},"alwaysOn":true"#, false),
+            (#","platform":{"os":"linux","machine":"desktop"}"#, false),
+            (#","platform":{"os":"linux"}"#, false),
+            (#","platform":{"os":"linux","machine":"server"},"alwaysOn":false"#, false),
+            (#","platform":{"os":"linux","machine":"server"}"#, true),
+            (#","platform":{"os":"linux","machine":"cloud"}"#, true),
+            (#","platform":{"os":"darwin","machine":"mac-mini"},"alwaysOn":true"#, true),
+        ]
+        for kind in kinds {
+            try cache.log([(key(Cache.config, other), [5] + Cache.text(config(other, "Atelier", kind.more))),
+                           (key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("live", "running")])))], from: 35)
+            let fresh = machines()
+            func silent(_ seconds: TimeInterval) -> [Bool] { fresh.sources(now: now.addingTimeInterval(seconds)).map { $0.silent } }
+            precondition(fresh.sources(now: now).map { $0.name } == ["Atelier"])
+            precondition(silent(1740) == [false] && silent(1860) == [!kind.staysOn], kind.more)
+            precondition(silent(7140) == [!kind.staysOn] && silent(7260) == [true], kind.more)
+        }
+
+        // A question outlives the connection, but the subagents running beside it do not.
+        try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("ask", "running", asks: true, agents: 2)])))], from: 40)
+        precondition(report(now).activity == Activity(questions: 1, agents: 2) && report(now).available == ["Atelier"])
+        let asking = report(now.addingTimeInterval(1860))
+        precondition(asking.unavailable == ["Atelier"] && asking.rows.map { $0.item.state } == [.input])
+        precondition(asking.rows.allSatisfy { $0.item.agents == 0 })
+
+        // T3 writes while Pico reads: any cut or damaged file gives an answer or an error, never a crash.
+        for name in ["000005.ldb", "000009.log"] {
+            let file = cache.folder.appendingPathComponent(name)
+            let whole = try Data(contentsOf: file)
+            for step in 0..<150 {
+                var bytes = whole
+                let spot = step * whole.count / 150
+                if step % 2 == 0 { bytes = whole.prefix(spot) } else { bytes[spot] = ~bytes[spot] }
+                try bytes.write(to: file)
+                _ = try? DesktopCache(folder: cache.folder).documents()
+            }
+            try whole.write(to: file)
+        }
+        precondition(machines().sources(now: now).count == 1)
+
+        // An unreadable cache keeps the last result for a minute, then leaves this machine on its own.
+        try Data([1, 2, 3]).write(to: cache.folder.appendingPathComponent("000005.ldb"))
+        precondition(linked.sources(now: now.addingTimeInterval(1890)).count == 1)
+        precondition(linked.sources(now: now.addingTimeInterval(1960)).isEmpty)
+        precondition((try? DesktopCache.snappy([11, 8, 97, 98, 99, 17, 3])) == Array("abcabcabcab".utf8))
+        precondition((try? DesktopCache.snappy([11, 8, 97, 98, 99, 17, 9])) == nil)
     }
 
     static func sourcesAndPrivacy() {

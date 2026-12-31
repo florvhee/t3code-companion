@@ -31,7 +31,7 @@ struct ActivityItem: Equatable {
     let kind: Kind
     let state: ActivityState
     let date: Date?
-    let title: String?
+    var title: String?
     var threadLink: URL?
     var agents = 0
 }
@@ -39,7 +39,13 @@ struct ActivityItem: Equatable {
 // Each adapter owns its storage/transport. A missing result is distinct from an idle host.
 protocol ActivitySource {
     var name: String { get }
+    // Its last activity is too old to trust. What remains readable still counts.
+    var silent: Bool { get }
     func read(showTitles: Bool, since: Date) -> [ActivityItem]?
+}
+
+extension ActivitySource {
+    var silent: Bool { false }
 }
 
 struct ActivityReport: Equatable {
@@ -58,7 +64,7 @@ struct ActivityReport: Equatable {
                 unavailable.append(source.name)
                 continue
             }
-            available.append(source.name)
+            if source.silent { unavailable.append(source.name) } else { available.append(source.name) }
             for item in items {
                 let safe = showTitles ? item : ActivityItem(kind: item.kind, state: item.state,
                     date: item.date, title: nil, agents: item.agents)

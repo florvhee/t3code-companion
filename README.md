@@ -64,6 +64,14 @@ The badge counts threads and workflows waiting for your input. Two prompts in th
 
 If a thread is waiting on two subagents, the mascot keeps typing. The panel shows one waiting thread and two active subagents. Finished and failed items stay in the panel for up to 24 hours.
 
+### More than one machine
+
+If T3 Code's desktop app shows threads from your other machines, Pico counts them too. It wakes up on your laptop while the work runs on your desktop. There is nothing to set up.
+
+- Keep T3 Code open. Pico reads the copy the app saves on this machine and never contacts the others.
+- T3 does not record a lost connection. When a machine has running threads but no update for 30 minutes, Pico lists it as **Indisponible** and stops counting that work. Always-on servers get 2 hours, because they do not go to sleep like a laptop. Pico reads the kind of machine from T3, so there is nothing to choose. A single command that runs longer than the limit can look the same, until its next step. Pending requests stay visible until T3 clears them.
+- Workflows on other machines are not included. Their titles stay hidden even with **Afficher les titres**.
+
 <details>
 <summary>See the activity panel with sample titles</summary>
 
@@ -85,11 +93,12 @@ Pico and Moka follow your local clock. Look for a nightcap after 10 pm and a dan
 ## Privacy and limits
 
 - Every three seconds, Pico reads status metadata from `~/.t3/userdata/statev2.sqlite` in read-only mode. [The SQLite access rules](Sources/LocalStatus.swift) restrict the tables and columns it can read.
+- For other machines, it reads the thread list that T3 Code's desktop app caches in its `t3code-v2/IndexedDB` folder. It never locks or changes these files. That list also contains titles and message excerpts. Pico loads the file in memory, [decodes only status fields](Sources/LinkedMachines.swift) and discards the rest.
 - Titles are off by default. **Afficher les titres** temporarily enables thread and workflow titles. Closing the panel hides them again. Titles can contain sensitive information, so leave them hidden when sharing your screen.
-- Option-click checks for requests again without reading titles. To open a thread, Pico passes a local environment ID and thread ID to T3 Code. It never reads chat messages, prompt text or tool results.
+- Option-click checks for requests again without reading titles. To open a thread, Pico passes the environment ID and thread ID to T3 Code. It never uses, shows or stores chat messages, prompt text or tool results.
 - Pico makes no network requests and needs no API keys or screen recording access. Preferences store the mascot, position and last activity visit time. GNOME also remembers whether the mascot is hidden.
 
-Pico relies on T3 Code’s internal database layout. After T3 closes, the last status may be stale or unavailable. Three dots mean Pico cannot read the local state. It retries automatically. A visible badge reflects the last successful read, and simultaneous changes can cancel out a completion animation.
+Pico relies on T3 Code’s internal database and cache layouts. If a T3 update changes the cache, Pico goes back to this machine only. After T3 closes, the last status may be stale or unavailable. Three dots mean Pico cannot read the local state. It retries automatically. A visible badge reflects the last successful read, and simultaneous changes can cancel out a completion animation.
 
 ## Develop
 

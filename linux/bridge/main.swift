@@ -6,7 +6,7 @@ if args.count == 3, args[1] == "--frames" {
     let clip = try decoder.decode(Clip.self, from: Data(args[2].utf8))
     clip.render { FileHandle.standardOutput.write($0) }
 } else if args.dropFirst() == ["--shortcut"] {
-    switch LocalStatus().shortcutDestination() {
+    switch LocalStatus().shortcutDestination(linked: LinkedMachines().items()) {
     case .application: print("app")
     case .thread(let link): print(link.absoluteString)
     case nil: print("panel")

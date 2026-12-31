@@ -107,9 +107,17 @@ Sur Mac, Core Animation lit une boucle de quatre secondes préparée en arrière
 
 ## Données et limites
 
-Toutes les trois secondes, Pico interroge `~/.t3/userdata/statev2.sqlite` en lecture seule. Par défaut, la requête ne sélectionne aucun titre et SQLite en refuse la lecture. Seul « Afficher les titres » autorise temporairement les deux colonnes de titres. Ce mode utilise aussi l’identifiant local de l’environnement pour former les liens des fils. Le panneau écarte les lectures périmées après un changement de visibilité. Les préférences locales gardent le choix de mascotte, sa position et l’heure de la dernière consultation. GNOME mémorise aussi le masquage de la mascotte. Pico ne stocke aucun titre sur disque et ne consulte jamais les messages, le texte des questions ou les résultats. Les titres eux-mêmes peuvent contenir des informations sensibles.
+Toutes les trois secondes, Pico interroge `~/.t3/userdata/statev2.sqlite` en lecture seule. Par défaut, la requête ne sélectionne aucun titre et SQLite en refuse la lecture. Seul « Afficher les titres » autorise temporairement les deux colonnes de titres. Ce mode utilise aussi l’identifiant local de l’environnement pour former les liens des fils. Le panneau écarte les lectures périmées après un changement de visibilité. Les préférences locales gardent le choix de mascotte, sa position et l’heure de la dernière consultation. GNOME mémorise aussi le masquage de la mascotte. Pico ne stocke aucun titre sur disque et n’utilise, n’affiche et n’enregistre jamais les messages, le texte des questions ou les résultats. Les titres eux-mêmes peuvent contenir des informations sensibles.
 
-Seule la source locale est active. Aucun accès réseau, clé d’API ou accès à l’écran. La démo utilise des données fictives. Pour ajouter une machine plus tard, une autre implémentation de `ActivitySource` devra fournir des éléments datés par état et respecter le choix de confidentialité. Le regroupement distingue une machine indisponible d’une machine sans activité.
+Aucun accès réseau, clé d’API ou accès à l’écran. La démo utilise des données fictives.
+
+### Plusieurs machines
+
+Si l’application T3 Code affiche les fils de tes autres machines, Pico les compte aussi, sans réglage. Il lit la copie que l’application enregistre sur cette machine, dans son dossier `t3code-v2/IndexedDB`, sans la verrouiller ni la modifier, et ne contacte jamais les autres machines. T3 Code doit rester ouvert pour que cette copie soit à jour.
+
+T3 n’enregistre pas les pertes de connexion. Quand une machine a des fils en cours mais aucune mise à jour depuis 30 minutes, Pico l’affiche comme « Indisponible » et ne compte plus ce travail. Pour un serveur toujours allumé, qui ne se met pas en veille comme un portable, la limite est de 2 heures. T3 enregistre le type de chaque machine et sa disponibilité, donc rien n’est à régler. Une seule commande plus longue que la limite peut donner le même résultat, jusqu’à l’étape suivante. Les demandes en attente restent visibles jusqu’à ce que T3 les retire. Les workflows des autres machines ne sont pas inclus.
+
+Cette copie contient aussi des titres et des extraits de messages. Pico charge le fichier en mémoire, ne décode que les champs d’état et ignore le reste. Les titres des autres machines restent masqués, même avec « Afficher les titres ». Si une mise à jour de T3 change ce format, Pico revient à cette machine seule.
 
 Le schéma interne de T3 peut changer. Un état indisponible donne les points de suspension. Les compteurs reflètent le dernier état enregistré tant que la base reste lisible. Après la fermeture de T3, cet état peut être ancien ou indisponible si SQLite a supprimé ses fichiers temporaires `-wal` et `-shm`. Pico réessaie à la prochaine lecture. Les réactions de fin dépendent des variations des compteurs entre deux lectures. Deux changements simultanés peuvent donc se compenser, et réafficher un fil peut donner lieu à une réaction.
 

@@ -1,7 +1,7 @@
 import AppKit
 
 if CommandLine.arguments.contains("--status") {
-    guard let snapshot = ActivityReport(sources: [LocalStatus()], showTitles: false).activity else {
+    guard let snapshot = ActivityReport(sources: [LocalStatus()] + LinkedMachines().sources(), showTitles: false).activity else {
         print(Mood.offline.label)
         exit(1)
     }

@@ -24,8 +24,10 @@ struct LocalStatus: ActivitySource {
     static let host = "Mac"
     #endif
     let name = host
-    var path = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".t3/userdata/statev2.sqlite").path
+    static let requestKinds = ["command", "file-read", "file-change", "permission", "mcp-elicitation", "user_input"]
+    private static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata")
+    static let environmentFile = folder.appendingPathComponent("environment-id")
+    var path = folder.appendingPathComponent("statev2.sqlite").path
 
     static func restrictReads(_ db: OpaquePointer, showTitles: Bool = false) -> Bool {
         // The context is a non-nil flag only on this short-lived, opted-in connection.
@@ -68,7 +70,7 @@ struct LocalStatus: ActivitySource {
         WITH RECURSIVE requests AS (
           SELECT thread_id, MIN(created_at) AS since FROM orchestration_v2_projection_runtime_requests
           WHERE resolved_at IS NULL AND status = 'pending'
-            AND kind IN ('command','file-read','file-change','permission','mcp-elicitation','user_input')
+            AND kind IN (\(requestKinds.map { "'\($0)'" }.joined(separator: ",")))
           GROUP BY thread_id
         ), choices AS (
           SELECT run_id, MIN(started_at) AS since FROM workflow_steps
@@ -140,8 +142,9 @@ struct LocalStatus: ActivitySource {
     }
 
     // Only a successful read can distinguish an empty inbox from an unavailable one.
-    func shortcutDestination() -> T3Destination? {
-        guard let requests = read(.shortcut, since: Date())?.filter({ $0.state == .input }) else { return nil }
+    func shortcutDestination(linked: [ActivityItem] = []) -> T3Destination? {
+        guard let own = read(.shortcut, since: Date()) else { return nil }
+        let requests = (own + linked).filter { $0.state == .input }
         if requests.isEmpty { return .application }
         guard requests.count == 1, let link = requests[0].threadLink else { return nil }
         return .thread(link)

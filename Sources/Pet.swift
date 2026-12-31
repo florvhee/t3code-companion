@@ -14,7 +14,7 @@ enum Placement {
 
 final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let local = LocalStatus()
-    private lazy var sources: [ActivitySource] = [local]
+    private let linked = LinkedMachines()
     private var openingT3 = false
     private let model = ActivityModel(seenThrough: UserDefaults.standard.object(forKey: "lastVisit") as? Date ?? Date())
     private let popover = NSPopover()
@@ -164,8 +164,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard !demo else { showActivity(); return }
         openingT3 = true
         let revision = model.revision
-        queue.async { [local] in
-            let destination = local.shortcutDestination()
+        queue.async { [local, linked] in
+            let destination = local.shortcutDestination(linked: linked.items())
             DispatchQueue.main.async {
                 guard !self.demo, self.model.revision == revision, self.panel.isVisible else {
                     self.openingT3 = false
@@ -230,9 +230,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         guard reading != revision else { return }
         reading = revision
-        queue.async { [sources] in
+        queue.async { [local, linked] in
             let readAt = Date()
-            let report = ActivityReport(sources: sources, showTitles: titles, now: readAt)
+            let report = ActivityReport(sources: [local] + linked.sources(now: readAt), showTitles: titles, now: readAt)
             DispatchQueue.main.async {
                 if self.reading == revision { self.reading = nil }
                 guard !self.demo else { return }

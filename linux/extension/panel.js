@@ -74,7 +74,8 @@ export function activity(app, snapshot, previous) {
     const lines = row => row.detail ? row.detail.split('\n') : [];
     const shape = snapshot?.groups?.map(group => [group.label, group.count, lines(group).length,
         group.items.map(item => [item.title, item.link, lines(item).length])]);
-    const key = JSON.stringify([app.titles, app.openError, shape, snapshot?.mood === 'offline']);
+    const key = JSON.stringify([app.titles, app.openError, shape, snapshot?.mood === 'offline',
+        snapshot?.sources, snapshot?.unavailable]);
     if (previous?.key === key) {
         for (const refresh of previous.updates)
             refresh(snapshot.groups);
@@ -105,6 +106,8 @@ export function activity(app, snapshot, previous) {
         panel.add_child(label(snapshot ? 'T3 indisponible · nouvel essai automatique' : 'Lecture de l’activité…', 'pico-detail'));
         return view;
     }
+    if (snapshot.unavailable.length)
+        panel.add_child(label('Indisponible · ' + snapshot.unavailable.join(', '), 'pico-detail'));
     const list = column('pico-groups');
     for (const [index, group] of snapshot.groups.entries()) {
         if (!group.count && (app.titles || index === 3))
@@ -155,7 +158,6 @@ export function activity(app, snapshot, previous) {
     }
     if (app.openError)
         panel.add_child(label('Impossible d’ouvrir T3 Code.', 'pico-error'));
-    const source = app.demo ? 'Démo' : 'Linux';
-    panel.add_child(label(source + (app.titles ? '  ·  Titres masqués à la fermeture' : '  ·  Titres masqués'), 'pico-footer'));
+    panel.add_child(label(snapshot.sources.join(' · ') + (app.titles ? '  ·  Titres masqués à la fermeture' : '  ·  Titres masqués'), 'pico-footer'));
     return view;
 }

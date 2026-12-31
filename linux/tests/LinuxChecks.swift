@@ -3,6 +3,7 @@ import Foundation
 func linuxChecks() {
     var monitor = Monitor()
     monitor.local.path = "/missing/pico-test.sqlite"
+    monitor.linked = LinkedMachines(cache: DesktopCache(folder: URL(fileURLWithPath: "/missing")))
     precondition(monitor.snapshot(Poll()).mood == "offline")
     let hidden = monitor.snapshot(Poll(demo: 2))
     precondition(hidden.count == 2 && hidden.mood == "waiting" && hidden.readAt == nil)
