@@ -69,7 +69,7 @@ If a thread is waiting on two subagents, the mascot keeps typing. The panel show
 If T3 Code's desktop app shows threads from your other machines, Pico counts them too. It wakes up on your laptop while the work runs on your desktop. There is nothing to set up.
 
 - Keep T3 Code open. Pico reads the copy the app saves on this machine and never contacts the others.
-- T3 does not record a lost connection. When a machine has running threads but no update for 10 minutes, Pico lists it as **Indisponible** and stops counting that work. A long command with no output can look the same. Pending requests stay visible until T3 clears them.
+- T3 does not record a lost connection. When a machine has running threads but no update for 30 minutes, Pico lists it as **Indisponible** and stops counting that work. Always-on servers get 2 hours, because they do not go to sleep like a laptop. Pico reads the kind of machine from T3, so there is nothing to choose. A single command that runs longer than the limit can look the same, until its next step. Pending requests stay visible until T3 clears them.
 - Workflows on other machines are not included. Their titles stay hidden even with **Afficher les titres**.
 
 <details>

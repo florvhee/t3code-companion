@@ -355,8 +355,8 @@ struct Checks {
         func shell(_ environment: String, _ threads: [String]) -> String {
             #"{"schemaVersion":4,"environmentId":"\#(environment)","snapshot":{"threads":[\#(threads.joined(separator: ","))]}}"#
         }
-        func config(_ environment: String, _ label: String) -> String {
-            #"{"environmentId":"\#(environment)","config":{"environment":{"label":"\#(label)"},"auth":{}}}"#
+        func config(_ environment: String, _ label: String, _ more: String = "") -> String {
+            #"{"environmentId":"\#(environment)","config":{"environment":{"label":"\#(label)"\#(more)},"auth":{}}}"#
         }
         func key(_ store: Cache.Bytes, _ environment: String) -> Cache.Bytes { store + [1, 36] + DesktopCache.utf16(environment) }
         let list = [
@@ -392,12 +392,12 @@ struct Checks {
         precondition(visible.rows.first?.item.threadLink?.absoluteString == "t3code://threads/\(other)/ask")
 
         // A lost connection leaves the last list in place. Running work expires, a question does not.
-        precondition(report(now.addingTimeInterval(540)).activity == first.activity)
-        let lost = report(now.addingTimeInterval(660))
+        precondition(report(now.addingTimeInterval(1740)).activity == first.activity)
+        let lost = report(now.addingTimeInterval(1860))
         precondition(lost.unavailable == ["Atelier"] && lost.available.isEmpty)
         precondition(lost.rows.map { $0.item.state } == [.input, .waiting, .finished])
-        let local = ActivityReport(sources: [DemoSource(mood: .resting)] + linked.sources(now: now.addingTimeInterval(660)),
-                                   showTitles: false, now: now.addingTimeInterval(660))
+        let local = ActivityReport(sources: [DemoSource(mood: .resting)] + linked.sources(now: now.addingTimeInterval(1860)),
+                                   showTitles: false, now: now.addingTimeInterval(1860))
         precondition(local.activity?.isWorking == false && local.activity?.inputCount == 1)
 
         // A quiet machine with nothing running is idle, not lost. A newer log entry replaces the table.
@@ -408,10 +408,31 @@ struct Checks {
         try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, long)))], from: 30)
         precondition(report(now.addingTimeInterval(7200)).activity == Activity(working: 200))
 
+        // Always-on servers get two hours, laptops half an hour, and an unknown machine counts as a laptop.
+        let kinds: [(more: String, staysOn: Bool)] = [
+            (#","platform":{"os":"linux","machine":"laptop"}"#, false),
+            (#","platform":{"os":"linux","machine":"laptop"},"alwaysOn":true"#, false),
+            (#","platform":{"os":"linux","machine":"desktop"}"#, false),
+            (#","platform":{"os":"linux"}"#, false),
+            (#","platform":{"os":"linux","machine":"server"},"alwaysOn":false"#, false),
+            (#","platform":{"os":"linux","machine":"server"}"#, true),
+            (#","platform":{"os":"linux","machine":"cloud"}"#, true),
+            (#","platform":{"os":"darwin","machine":"mac-mini"},"alwaysOn":true"#, true),
+        ]
+        for kind in kinds {
+            try cache.log([(key(Cache.config, other), [5] + Cache.text(config(other, "Atelier", kind.more))),
+                           (key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("live", "running")])))], from: 35)
+            let fresh = machines()
+            func silent(_ seconds: TimeInterval) -> [Bool] { fresh.sources(now: now.addingTimeInterval(seconds)).map { $0.silent } }
+            precondition(fresh.sources(now: now).map { $0.name } == ["Atelier"])
+            precondition(silent(1740) == [false] && silent(1860) == [!kind.staysOn], kind.more)
+            precondition(silent(7140) == [!kind.staysOn] && silent(7260) == [true], kind.more)
+        }
+
         // A question outlives the connection, but the subagents running beside it do not.
         try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("ask", "running", asks: true, agents: 2)])))], from: 40)
         precondition(report(now).activity == Activity(questions: 1, agents: 2) && report(now).available == ["Atelier"])
-        let asking = report(now.addingTimeInterval(660))
+        let asking = report(now.addingTimeInterval(1860))
         precondition(asking.unavailable == ["Atelier"] && asking.rows.map { $0.item.state } == [.input])
         precondition(asking.rows.allSatisfy { $0.item.agents == 0 })
 
@@ -432,8 +453,8 @@ struct Checks {
 
         // An unreadable cache keeps the last result for a minute, then leaves this machine on its own.
         try Data([1, 2, 3]).write(to: cache.folder.appendingPathComponent("000005.ldb"))
-        precondition(linked.sources(now: now.addingTimeInterval(690)).count == 1)
-        precondition(linked.sources(now: now.addingTimeInterval(760)).isEmpty)
+        precondition(linked.sources(now: now.addingTimeInterval(1890)).count == 1)
+        precondition(linked.sources(now: now.addingTimeInterval(1960)).isEmpty)
         precondition((try? DesktopCache.snappy([11, 8, 97, 98, 99, 17, 3])) == Array("abcabcabcab".utf8))
         precondition((try? DesktopCache.snappy([11, 8, 97, 98, 99, 17, 9])) == nil)
     }

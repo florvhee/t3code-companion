@@ -2,20 +2,22 @@ import Foundation
 
 // A machine connected to T3 Code, as last seen by the desktop app on this one.
 struct LinkedMachine: ActivitySource {
-    // T3 saves a machine's threads when something changes and never says when a
-    // connection drops. Running threads change every few seconds, so a long
-    // silence means "unknown", not "still working".
-    static let patience: TimeInterval = 600
+    // T3 saves a machine's threads at each step of the work and never says when a
+    // connection drops. A long silence means "unknown", not "still working".
+    // A laptop goes to sleep, so it gets less time than a server.
+    static let patience: TimeInterval = 1800
+    static let serverPatience: TimeInterval = 7200
 
     let name: String
     let silent: Bool
     private let items: [ActivityItem]
 
-    fileprivate init(name: String, environment: String, threads: [Shell.Thread], now: Date) {
-        self.name = name
+    fileprivate init(machine: Machine?, environment: String, threads: [Shell.Thread], now: Date) {
+        name = machine?.config.environment.label ?? "Autre machine"
+        let patience = machine?.staysOn == true ? Self.serverPatience : Self.patience
         let items = threads.compactMap { $0.item(environment: environment) }
         let latest = threads.compactMap { Shell.date($0.updatedAt) }.max() ?? .distantPast
-        silent = now.timeIntervalSince(latest) > Self.patience && items.contains(where: Self.isLive)
+        silent = now.timeIntervalSince(latest) > patience && items.contains(where: Self.isLive)
         // A pending question is silent by nature. It stays until T3 says otherwise,
         // without the subagents that were running beside it.
         self.items = !silent ? items : items.compactMap { item in
@@ -49,7 +51,7 @@ final class LinkedMachines {
     private let cache: DesktopCache
     private let environmentFile: URL
     private var shells: [Shell] = []
-    private var names: [String: String] = [:]
+    private var machines: [String: Machine] = [:]
     private var signature: [String] = []
     private var readAt = Date.distantPast
 
@@ -64,7 +66,7 @@ final class LinkedMachines {
         let own = (try? String(contentsOf: environmentFile, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return shells.filter { $0.environmentId != own }
-            .map { LinkedMachine(name: names[$0.environmentId] ?? "Autre machine", environment: $0.environmentId,
+            .map { LinkedMachine(machine: machines[$0.environmentId], environment: $0.environmentId,
                                  threads: $0.snapshot.threads, now: now) }
             .sorted { $0.name < $1.name }
     }
@@ -80,9 +82,9 @@ final class LinkedMachines {
             let documents = try cache.documents()
             let decoder = JSONDecoder()
             shells = try documents.threads.map { try decoder.decode(Shell.self, from: $0) }
-            names = [:]
+            machines = [:]
             for case let machine? in documents.machines.map({ try? decoder.decode(Machine.self, from: $0) }) {
-                names[machine.environmentId] = machine.config.environment.label
+                machines[machine.environmentId] = machine
             }
             signature = current
             readAt = now
@@ -105,9 +107,16 @@ final class LinkedMachines {
 
 private struct Machine: Decodable {
     struct Config: Decodable { let environment: Environment }
-    struct Environment: Decodable { let label: String }
+    struct Environment: Decodable { let label: String; let platform: Platform?; let alwaysOn: Bool? }
+    struct Platform: Decodable { let machine: String? }
     let environmentId: String
     let config: Config
+
+    // T3 measures alwaysOn over two days. Until then, only a server or a cloud machine counts.
+    var staysOn: Bool {
+        let kind = config.environment.platform?.machine
+        return kind != "laptop" && config.environment.alwaysOn ?? (kind == "server" || kind == "cloud")
+    }
 }
 
 // The saved list also holds titles and message excerpts. Only these fields are decoded.

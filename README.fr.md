@@ -115,7 +115,7 @@ Aucun accès réseau, clé d’API ou accès à l’écran. La démo utilise des
 
 Si l’application T3 Code affiche les fils de tes autres machines, Pico les compte aussi, sans réglage. Il lit la copie que l’application enregistre sur cette machine, dans son dossier `t3code-v2/IndexedDB`, sans la verrouiller ni la modifier, et ne contacte jamais les autres machines. T3 Code doit rester ouvert pour que cette copie soit à jour.
 
-T3 n’enregistre pas les pertes de connexion. Quand une machine a des fils en cours mais aucune mise à jour depuis 10 minutes, Pico l’affiche comme « Indisponible » et ne compte plus ce travail. Une longue commande silencieuse peut donner le même résultat. Les demandes en attente restent visibles jusqu’à ce que T3 les retire. Les workflows des autres machines ne sont pas inclus.
+T3 n’enregistre pas les pertes de connexion. Quand une machine a des fils en cours mais aucune mise à jour depuis 30 minutes, Pico l’affiche comme « Indisponible » et ne compte plus ce travail. Pour un serveur toujours allumé, qui ne se met pas en veille comme un portable, la limite est de 2 heures. T3 enregistre le type de chaque machine et sa disponibilité, donc rien n’est à régler. Une seule commande plus longue que la limite peut donner le même résultat, jusqu’à l’étape suivante. Les demandes en attente restent visibles jusqu’à ce que T3 les retire. Les workflows des autres machines ne sont pas inclus.
 
 Cette copie contient aussi des titres et des extraits de messages. Pico charge le fichier en mémoire, ne décode que les champs d’état et ignore le reste. Les titres des autres machines restent masqués, même avec « Afficher les titres ». Si une mise à jour de T3 change ce format, Pico revient à cette machine seule.
 
