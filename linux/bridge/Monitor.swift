@@ -86,7 +86,8 @@ struct Monitor {
         }
         return Snapshot(mood: mood.rawValue, label: label, count: count, nightcap: nightcap,
                         gesture: gesture.map { String(describing: $0) },
-                        readAt: demoing || activity == nil ? nil : date.timeIntervalSince1970, groups: groups,
+                        readAt: demoing || !report.available.contains(LocalStatus.host) ? nil : date.timeIntervalSince1970,
+                        groups: groups,
                         sources: report.available, unavailable: report.unavailable)
     }
 }

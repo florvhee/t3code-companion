@@ -404,6 +404,14 @@ struct Checks {
         try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, [thread("timer", "waiting")])))], from: 20)
         let idle = report(now.addingTimeInterval(7200))
         precondition(idle.available == ["Atelier"] && idle.activity == Activity(waiting: 1))
+        #if os(Linux)
+        // Another machine's answer does not mark this machine's unread results as seen.
+        var monitor = Monitor()
+        monitor.local.path = "/missing/pico-test.sqlite"
+        monitor.linked = machines()
+        let remote = monitor.snapshot(Poll())
+        precondition(remote.sources == ["Atelier"] && remote.readAt == nil)
+        #endif
         let long = (0..<200).map { thread("t\($0)", "running", updated: "13:59:50") }
         try cache.log([(key(Cache.shell, other), [5] + Cache.text(shell(other, long)))], from: 30)
         precondition(report(now.addingTimeInterval(7200)).activity == Activity(working: 200))
